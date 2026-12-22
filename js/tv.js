@@ -9,7 +9,9 @@
   let S3 = null; // escena 3D (js/escena3d.js); si no carga, queda el tablero plano
   const $ = (s, r = document) => r.querySelector(s);
   const $$ = (s, r = document) => Array.from(r.querySelectorAll(s));
-  const pausa = (ms) => new Promise((r) => setTimeout(r, ms));
+  let pausado = false; // menú de pausa abierto: el juego se congela
+  const dormir = (ms) => new Promise((r) => setTimeout(r, ms));
+  const pausa = async (ms) => { await dormir(ms); while (pausado) await dormir(150); };
   const rnd = (n) => Math.floor(Math.random() * n);
   const barajar = (a) => { for (let i = a.length - 1; i > 0; i--) { const j = rnd(i + 1); [a[i], a[j]] = [a[j], a[i]]; } return a; };
   const esc = (t) => String(t ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -149,6 +151,7 @@
         turnoId: E.fase === 'juego' && E.orden.length ? E.orden[E.turno] : null, dado: E.dadoTel || null,
         otros: rank.map((o) => ({ id: o.id, nombre: o.nombre, color: o.color, forma: o.forma, pos: o.pos, regalos: o.regalos, bot: !!o.bot, personaje: o.personaje })) });
     }
+    if (pausado && E.fase === 'juego') return { ...base, p: 'pausa' };
     if (E.fase === 'lobby') {
       return { ...base, p: q.registrado ? 'listo' : 'registro', tomados: E.equipos.filter((o) => o.id !== id && o.registrado).map((o) => ({ personaje: o.personaje, nombre: o.nombre, forma: o.forma })) };
     }
@@ -169,25 +172,29 @@
   let claveEspera = 0;
   function esperar(o) {
     return new Promise((res) => {
-      const fin = o.ms ? Date.now() + o.ms : null;
       let intervalo = null; let tiempo = null;
-      const w = { ...o, fin, clave: ++claveEspera, relojesBot: [] };
+      const w = { ...o, fin: o.ms ? Date.now() + o.ms : null, clave: ++claveEspera, relojesBot: [] };
       w.terminar = (v) => { if (espera !== w) return; espera = null; clearInterval(intervalo); clearTimeout(tiempo); w.relojesBot.forEach(clearTimeout); sync(); res(v); };
       espera = w;
       // la máquina juega por los equipos bot: cada plan es { accion, valor, ms }
       if (o.bot) (o.equipos || []).forEach((id) => {
         const q = equipo(id); if (!q || !q.bot) return;
-        [].concat(o.bot(id) || []).forEach((p) => w.relojesBot.push(setTimeout(() => { if (espera === w) entrada({ eq: id, accion: p.accion, valor: p.valor }); }, p.ms)));
+        [].concat(o.bot(id) || []).forEach((p) => {
+          const intentar = () => { if (espera !== w) return; if (pausado) { w.relojesBot.push(setTimeout(intentar, 300)); return; } entrada({ eq: id, accion: p.accion, valor: p.valor }); };
+          w.relojesBot.push(setTimeout(intentar, p.ms));
+        });
       });
-      if (o.ms) {
-        tiempo = setTimeout(() => w.terminar({ timeout: true }), o.ms);
-        const pintar = () => { const s = Math.max(0, Math.ceil((fin - Date.now()) / 1000)); $$('.reloj').forEach((el) => { el.textContent = s; }); };
-        pintar(); intervalo = setInterval(pintar, 250);
-      }
+      const pintar = () => { const s = Math.max(0, Math.ceil((w.fin - Date.now()) / 1000)); $$('.reloj').forEach((el) => { el.textContent = s; }); };
+      const correr = () => { tiempo = setTimeout(() => w.terminar({ timeout: true }), Math.max(0, w.fin - Date.now())); pintar(); intervalo = setInterval(pintar, 250); };
+      // el menú de pausa congela el reloj y lo retoma donde iba
+      w.pausar = () => { if (!w.fin || w.resto != null) return; w.resto = Math.max(0, w.fin - Date.now()); clearTimeout(tiempo); clearInterval(intervalo); };
+      w.seguir = () => { if (w.resto == null) return; w.fin = Date.now() + w.resto; w.resto = null; correr(); sync(); };
+      if (o.ms) correr();
       sync();
     });
   }
   function entrada(ev) {
+    if (pausado) return;
     const w = espera;
     if (!w || !w.acciones.includes(ev.accion)) return;
     if (!ev.host && w.equipos && !w.equipos.includes(ev.eq)) return;
@@ -214,14 +221,48 @@
   }
 
   /* ---------------- Vistas ---------------- */
+  const ICONO_VOLVER = '<svg viewBox="0 0 24 24" width="30" height="30" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M15 5l-7 7 7 7"/></svg><span>INICIO</span>';
+  const ICONO_PAUSA = '<svg viewBox="0 0 24 24" width="30" height="30" fill="currentColor"><rect x="6" y="5" width="4" height="14" rx="1"/><rect x="14" y="5" width="4" height="14" rx="1"/></svg><span>PAUSA</span>';
   function mostrarVista(id) {
     $$('.vista').forEach((v) => v.classList.toggle('activa', v.id === id));
-    $('#btn-volver').hidden = id === 'v-titulo';
+    const b = $('#btn-volver'); b.hidden = id === 'v-titulo';
+    const enJuego = id === 'v-juego';
+    b.innerHTML = enJuego ? ICONO_PAUSA : ICONO_VOLVER; b.setAttribute('aria-label', enJuego ? 'Pausa' : 'Volver al inicio');
   }
   /* ----- Volver al inicio (sala, juego o resultados) ----- */
   function volverInicio() {
-    // en plena partida se pregunta primero; la partida queda guardada
-    if (E && E.fase === 'juego') { abrirConfirmar(); return; }
+    // en plena partida abre el menú de pausa (continuar, reiniciar, salir)
+    if (E && E.fase === 'juego') { abrirPausa(); return; }
+    location.reload();
+  }
+  /* ----- Menú de pausa ----- */
+  const enPausa = () => !$('#menu-pausa').hidden;
+  function abrirPausa() {
+    if (pausado) return;
+    pausado = true; gsap.globalTimeline.pause();
+    if (espera && espera.pausar) espera.pausar();
+    if (window.speechSynthesis) speechSynthesis.pause();
+    $('#mp-reiniciar').textContent = 'REINICIAR PARTIDA'; $('#mp-reiniciar').classList.remove('confirmar');
+    $('#mp-ronda').textContent = `Ronda ${E.ronda} de ${RONDAS_MAX}${E.terminaRonda ? ' · última ronda' : ''}`;
+    $('#menu-pausa').hidden = false; $('#mp-seguir').focus();
+    sync();
+  }
+  function cerrarPausa() {
+    if (!pausado) return;
+    $('#menu-pausa').hidden = true;
+    pausado = false; gsap.globalTimeline.resume();
+    if (window.speechSynthesis) speechSynthesis.resume();
+    if (espera && espera.seguir) espera.seguir(); else sync();
+  }
+  // Reiniciar: los mismos equipos y celulares, todo en cero. Se guarda la
+  // partida nueva y se recarga el TV (los celulares se reconectan solos).
+  function reiniciarPartida() {
+    const b = $('#mp-reiniciar');
+    if (!b.classList.contains('confirmar')) { b.classList.add('confirmar'); b.textContent = '¿SEGURO? TODO A CERO'; return; }
+    const viejo = E; const nuevo = nuevoEstado(viejo.sala); nuevo.modo = viejo.modo; nuevo.usados = viejo.usados;
+    nuevo.equipos.forEach((q, i) => { const v = viejo.equipos[i]; Object.assign(q, { registrado: v.registrado, bot: v.bot, cid: v.cid, nombre: v.nombre, integrantes: v.integrantes, personaje: v.personaje }); });
+    E = nuevo; SNAP = null; guardar();
+    try { sessionStorage.setItem('sg24-reinicio', '1'); } catch (e) {}
     location.reload();
   }
   function abrirConfirmar() { $('#confirmar-salir').hidden = false; $('#cs-no').focus(); }
@@ -457,24 +498,33 @@
   /* ---------------- Sonido ---------------- */
   const SND = (n, d) => { if (window.Sonido) Sonido.ef(n, d); };
   const HABLA = (q) => { if (window.Sonido) setTimeout(() => Sonido.hablar(q), q === 'grinch' ? 700 : 900); };
-  const MOMENTOS = { grinch: 5, santa: 6, meta: 5 };
+  const MOMENTOS = { grinch: 5, santa: 6, meta: 5, 'santa-rapido': 2 };
   function conectarSonidos() {
     if (!S3 || !S3.eventos) return;
     S3.eventos((n, d) => { if (MOMENTOS[n] && window.Sonido) Sonido.agachar(MOMENTOS[n]); SND(n, d); });
   }
 
   /* ---------------- HUD ---------------- */
+  // qué tiene de especial la ronda actual (se ve en el marcador y en el turno)
+  function avisoRonda() {
+    if (!E || E.fase !== 'juego') return '';
+    if (E.terminaRonda) return 'ÚLTIMA RONDA · termina cuando todos jueguen';
+    if (E.ronda >= RONDAS_MAX) return 'ÚLTIMA RONDA · ronda 8 de 8';
+    if (E.ronda % 3 === 0) return '⚡ AL CERRAR ESTA RONDA: RONDA RELÁMPAGO';
+    return '';
+  }
   function renderMarcador() {
     if (!E) return;
     const turnoId = E.fase === 'juego' && E.orden.length ? E.orden[E.turno] : null;
     const filas = registrados().slice().sort((a, b) => b.regalos - a.regalos || b.pos - a.pos).map((q) =>
       `<div class="fila ${q.id === turnoId ? 'turno' : ''}" style="--c:${q.color}"><span class="forma">${q.forma}</span><span class="nom">${esc(q.nombre)}<span class="cas">${q.pos === META ? 'EN LA META' : 'CASILLA ' + String(q.pos).padStart(2, '0')}${q.bot ? ' · MÁQUINA' : ''}</span></span><span class="reg" data-eq="${q.id}">${q.regalos}</span></div>`).join('');
-    $('#marcador').innerHTML = `<p class="etiqueta">Marcador · ronda ${E.ronda} de ${RONDAS_MAX}</p>${filas}<div class="saco"><span class="etiqueta">Saco del Grinch</span><span class="num">${E.saco}</span></div>`;
+    const aviso = avisoRonda();
+    $('#marcador').innerHTML = `<p class="etiqueta">Marcador · ronda ${E.ronda} de ${RONDAS_MAX}</p>${aviso ? `<p class="aviso-ronda ${E.terminaRonda || E.ronda >= RONDAS_MAX ? 'ultima' : ''}">${aviso}</p>` : ''}${filas}<div class="saco"><span class="etiqueta">Saco del Grinch</span><span class="num">${E.saco}</span></div>`;
   }
   function hud(html, clase = '') { $('#hud-turno').className = clase; $('#hud-turno').innerHTML = html; if (html) gsap.from('#hud-turno > *', { y: 24, opacity: 0, stagger: 0.07, duration: 0.6, ease: 'power3.out' }); }
 
   /* ---------------- Capa (pantallas de casilla) ---------------- */
-  function abrirCapa(html) { document.body.classList.add('capa-abierta'); const c = $('#capa'); c.innerHTML = html; c.classList.add('visible'); gsap.to('#hud-turno, #dado-zona', { opacity: 0, duration: 0.25 }); gsap.fromTo(c, { opacity: 0 }, { opacity: 1, duration: 0.35 }); }
+  function abrirCapa(html) { document.body.classList.add('capa-abierta'); const c = $('#capa'); c.innerHTML = html; c.classList.add('visible'); gsap.killTweensOf('#hud-turno, #dado-zona'); gsap.to('#hud-turno, #dado-zona', { opacity: 0, duration: 0.25 }); gsap.fromTo(c, { opacity: 0 }, { opacity: 1, duration: 0.35 }); }
   function cerrarCapa() { document.body.classList.remove('capa-abierta'); const c = $('#capa'); gsap.to('#hud-turno, #dado-zona', { opacity: 1, duration: 0.4, delay: 0.2 }); return gsap.to(c, { opacity: 0, duration: 0.3, onComplete: () => { c.classList.remove('visible'); c.innerHTML = ''; } }); }
   function cabCapa(etq, q, reloj = true) {
     return `<div class="cab"><div><p class="etiqueta">${etq} · CASILLA ${String(q.pos).padStart(2, '0')}</p><p class="etiqueta" style="color:${q.color};margin-top:6px">${q.forma} ${esc(q.nombre)}</p></div>${reloj ? '<div class="reloj">–</div>' : ''}</div>`;
@@ -484,8 +534,14 @@
     el.style.left = '860px'; el.style.top = '420px'; $('#escenario').appendChild(el);
     return gsap.fromTo(el, { y: 40, opacity: 0, scale: 0.8 }, { y: -80, opacity: 1, scale: 1, duration: 0.7, ease: 'back.out(2)', onComplete: () => gsap.to(el, { opacity: 0, y: -160, duration: 0.6, delay: 0.7, onComplete: () => el.remove() }) });
   }
-  async function ganar(q, n) {
+  // Ganar regalos: en 3D, Santa cruza rápido por arriba y los deja caer en la
+  // carga (versión corta del momento de Santa de las casillas de aguinaldo).
+  async function ganar(q, n, { rapido = true } = {}) {
     q.regalos += n; flotar(`+${n}`);
+    if (S3 && rapido && S3.santaRapido) {
+      await S3.santaRapido(q.id, n); S3.regalos(q.id, q.regalos);
+      renderMarcador(); latido(`#marcador .reg[data-eq="${q.id}"]`); await pausa(350); return;
+    }
     if (S3) { S3.regalos(q.id, q.regalos); S3.celebrar(q.id); }
     await pausa(500); renderMarcador();
     gsap.fromTo(`#marcador .reg[data-eq="${q.id}"]`, { scale: 1.5 }, { scale: 1, duration: 0.6, ease: 'back.out(3)' });
@@ -557,8 +613,9 @@
   }
 
   async function finDeRonda() {
-    hud(`<p class="etiqueta">Ronda ${E.ronda - 1} terminada</p>${apilado(['Empieza', `la ronda ${E.ronda}`])}`);
-    E.texto = `Empieza la ronda ${E.ronda}`; sync();
+    const aviso = avisoRonda();
+    hud(`<p class="etiqueta">Ronda ${E.ronda - 1} terminada</p>${apilado(['Empieza', `la ronda ${E.ronda}`])}${aviso ? `<p class="etiqueta sub dorado">${aviso}</p>` : ''}`);
+    E.texto = `Empieza la ronda ${E.ronda}${aviso ? ' · ' + aviso.toLowerCase() : ''}`; sync();
     camaraGeneral(); renderMarcador();
     await pausa(3200);
   }
@@ -567,11 +624,12 @@
     tomarSnap();
     E.texto = `Turno de ${q.nombre}`;
     renderMarcador();
-    hud(`<p class="etiqueta">Ronda ${E.ronda} de ${RONDAS_MAX} · casilla ${String(q.pos).padStart(2, '0')}</p>${apilado(['Turno de', `<span style="color:${q.color}">${esc(q.nombre)}</span>`])}<p class="etiqueta sub">${q.bot ? 'La máquina va a tirar el dado…' : 'Tiren el dado desde el celular'}</p>`);
+    const hudTurno = () => hud(`<p class="etiqueta">Ronda ${E.ronda} de ${RONDAS_MAX} · casilla ${String(q.pos).padStart(2, '0')} · faltan ${META - q.pos} para la meta</p>${apilado(['Turno de', `<span style="color:${q.color}">${esc(q.nombre)}</span>`])}<p class="etiqueta sub">${q.bot ? 'La máquina va a tirar el dado…' : 'Tiren el dado desde el celular'}</p>${E.terminaRonda ? '<p class="etiqueta sub dorado">Última ronda: es su última tirada</p>' : ''}`);
+    hudTurno();
     $('#dado-texto').textContent = q.bot ? 'JUEGA LA MÁQUINA' : 'ESPERANDO EL DADO';
     gsap.to('#dado-zona', { opacity: 1, duration: 0.3 });
     SND('turno');
-    if (S3) { hud(''); await S3.transicion(q.id); hud(`<p class="etiqueta">Ronda ${E.ronda} de ${RONDAS_MAX} · casilla ${String(q.pos).padStart(2, '0')}</p>${apilado(['Turno de', `<span style="color:${q.color}">${esc(q.nombre)}</span>`])}<p class="etiqueta sub">${q.bot ? 'La máquina va a tirar el dado…' : 'Tiren el dado desde el celular'}</p>`); }
+    if (S3) { hud(''); await S3.transicion(q.id); hudTurno(); }
     else await camaraTurno(q);
     await esperar({ acciones: ['dado'], equipos: [q.id], tel: 'dado', bot: () => ({ accion: 'dado', ms: 1300 + rnd(1200) }) });
     const n = dadoForzado || 1 + rnd(6);
@@ -595,7 +653,7 @@
       case 'pregunta': {
         const p = sacar('preguntas'); q.st.pregJ++;
         const ok = await flujoPregunta(q, p, 20, 'Pregunta', '+2 REGALOS SI ACIERTAN', `SI FALLAN, VUELVEN A LA CASILLA ${String(desde).padStart(2, '0')}`);
-        if (ok) { q.st.preg++; await ganar(q, 2); } else await perderTurno(q, desde);
+        if (ok) { q.st.preg++; q.st.aciertos = (q.st.aciertos || 0) + 1; await ganar(q, 2); } else await perderTurno(q, desde);
         break;
       }
       case 'penitencia': {
@@ -616,7 +674,7 @@
       case 'trineo': {
         const p = sacar('relampago');
         const ok = await flujoPregunta(q, p, 10, 'Trineo exprés', `SI ACIERTAN, SUBEN A LA CASILLA ${SALTOS[q.pos]}`, 'SI FALLAN, SE QUEDAN AQUÍ');
-        if (ok) await saltar(q, SALTOS[q.pos]);
+        if (ok) { q.st.aciertos = (q.st.aciertos || 0) + 1; await saltar(q, SALTOS[q.pos]); }
         break;
       }
       case 'tobogan': {
@@ -646,12 +704,28 @@
       E.texto = `¡${q.nombre} llegó a la meta!`; sync();
       await S3.llegada(q.id);
       if (bono) await ganar(q, bono);
-      hud(''); return;
+      hud(''); await explicarUltimaRonda(q); return;
     }
     abrirCapa(`<div class="contenido"><p class="etiqueta">Meta · Árbol de la plaza</p>${apilado(['¡Llegaron', `${esc(q.nombre)}!`], 'gigante')}<p class="cuerpo" style="margin-top:40px">${q.llegada}.º en llegar${bono ? ` · <span class="dorado">+${bono} regalos</span>` : ''}. La partida termina al cerrar esta ronda.</p></div>`);
     gsap.from('#capa .linea', { y: 40, opacity: 0, stagger: 0.12, duration: 0.7, ease: 'power3.out' });
     await pausa(2600);
     if (bono) await ganar(q, bono);
+    await cerrarCapa();
+    await explicarUltimaRonda(q);
+  }
+  // Al llegar el primero se avisa en grande quién juega todavía y qué falta
+  async function explicarUltimaRonda(q) {
+    if (q.llegada !== 1) return;
+    const faltan = E.orden.slice(E.turno + 1).map(equipo).filter((o) => o && o.pos < META);
+    const lista = faltan.length
+      ? `<div class="ranking">${faltan.map((o) => `<div class="fila" style="--c:${o.color}"><span class="pos">▸</span><span class="forma">${o.forma}</span><span>${esc(o.nombre)}</span><span class="reg">${o.regalos}</span></div>`).join('')}</div>`
+      : '<p class="cuerpo" style="margin-top:30px">Ya no queda nadie por jugar en esta ronda.</p>';
+    renderMarcador();
+    E.texto = '¡Última ronda! Mira el TV'; sync();
+    abrirCapa(`<div class="contenido compacta"><p class="etiqueta dorado">Primero en llegar al árbol: ${esc(q.nombre)}</p>${apilado(['¡Última ronda!'])}<p class="cuerpo" style="margin-top:22px">${faltan.length ? `Les queda una tirada a:` : ''}</p>${lista}<p class="cuerpo" style="margin-top:22px;font-size:32px">Si llegan en esta tirada: 2.º <span class="dorado">+3</span> · 3.º <span class="dorado">+1</span>. Luego vienen los premios de Nochebuena y gana quien tenga más regalos.</p></div>`);
+    gsap.from('#capa .linea', { y: 40, opacity: 0, stagger: 0.12, duration: 0.7, ease: 'power3.out' });
+    gsap.from('#capa .ranking .fila', { x: -50, opacity: 0, stagger: 0.15, duration: 0.5, delay: 0.4 });
+    await pausa(6500);
     await cerrarCapa();
   }
 
@@ -833,7 +907,7 @@
     if (res.gana) {
       const g = equipo(res.gana); const p = equipo(res.gana === a.id ? b.id : a.id);
       const quita = p.regalos > 0 ? 1 : 0;
-      p.regalos -= quita; g.regalos += quita;
+      p.regalos -= quita; g.regalos += quita; g.st.duelos = (g.st.duelos || 0) + 1;
       if (S3) { S3.regalos(p.id, p.regalos); S3.regalos(g.id, g.regalos); S3.celebrar(g.id); }
       texto = `${res.temprano ? `${esc(equipo(res.temprano).nombre)} tocó antes. ` : ''}Gana ${esc(g.nombre)}${quita ? ` y le quita 1 regalo a ${esc(p.nombre)}` : ''}`;
     } else texto = 'Nadie tocó. Empate.';
@@ -848,11 +922,19 @@
     camaraGeneral();
     hud('');
     const todos = registrados().map((o) => o.id);
+    const ganados = {}; todos.forEach((id) => { ganados[id] = 0; });
+    gsap.to('#dado-zona', { opacity: 0, duration: 0.3 });
+    E.texto = '¡Ronda relámpago! Atentos al celular'; sync();
+    SND('estrella');
+    abrirCapa(`<div class="contenido"><p class="etiqueta">Fin de la ronda ${E.ronda} · cada 3 rondas</p>${apilado(['¡Ronda', 'relámpago!'], 'gigante')}<div class="reglas-rel"><p><b>3 preguntas</b> para todos los equipos a la vez</p><p>Cada equipo responde en su celular · <b>10 segundos</b></p><p class="dorado">El primero que acierte gana +1 regalo</p></div></div>`);
+    gsap.from('#capa .linea', { y: 40, opacity: 0, stagger: 0.12, duration: 0.7, ease: 'power3.out' });
+    gsap.from('#capa .reglas-rel p', { x: -40, opacity: 0, stagger: 0.25, duration: 0.5, delay: 0.5 });
+    await pausa(6000); await cerrarCapa();
     for (let k = 1; k <= 3; k++) {
       const p = sacar('relampago');
       const letras = ['A', 'B', 'C', 'D'];
       const resp = {}; let ganador = null; const t0 = Date.now();
-      abrirCapa(`<div class="cab"><p class="etiqueta">Ronda relámpago · pregunta ${k} de 3</p><div class="reloj">–</div></div><div class="contenido"><p class="pregunta-texto">${esc(p.texto)}</p><div class="opciones">${p.opciones.map((o, i) => `<div class="opcion" data-i="${i}"><span class="letra">${letras[i]}</span><span>${esc(o)}</span></div>`).join('')}</div><div class="votos"></div></div><div class="pie"><span class="etiqueta dorado">EL PRIMERO QUE ACIERTE GANA +1</span><span class="etiqueta">TODOS RESPONDEN EN EL CELULAR</span></div>`);
+      abrirCapa(`<div class="cab"><p class="etiqueta">Ronda relámpago · pregunta ${k} de 3</p><div class="reloj">–</div></div><div class="contenido"><p class="pregunta-texto">${esc(p.texto)}</p><div class="opciones">${p.opciones.map((o, i) => `<div class="opcion" data-i="${i}"><span class="letra">${letras[i]}</span><span>${esc(o)}</span></div>`).join('')}</div><div class="votos rel"></div></div><div class="pie"><span class="etiqueta dorado">EL PRIMERO QUE ACIERTE GANA +1</span><span class="etiqueta">TODOS RESPONDEN EN EL CELULAR</span></div>`);
       const pintar = () => { $('#capa .votos').innerHTML = Object.entries(resp).map(([id, r]) => { const o = equipo(+id); return `<div class="voto"><span style="color:${o.color}">${o.forma} ${esc(o.nombre.toUpperCase())}</span><span class="esp">${(r.t / 1000).toFixed(1)} S</span></div>`; }).join(''); };
       await esperar({
         acciones: ['respuesta'], equipos: todos, ms: 10000, tel: 'responder', bot: () => ({ accion: 'respuesta', valor: Math.random() < 0.55 ? p.correcta : otra(p.correcta), ms: 2000 + rnd(6500) }),
@@ -860,21 +942,77 @@
         alEntrada: (ev, fin) => { if (resp[ev.eq]) return; resp[ev.eq] = { v: +ev.valor, t: Date.now() - t0 }; if (+ev.valor === p.correcta && !ganador) ganador = ev.eq; pintar(); sync(); if (Object.keys(resp).length === todos.length) fin({}); }
       });
       $$('#capa .opcion').forEach((el) => el.classList.add(+el.dataset.i === p.correcta ? 'correcta' : 'apagada'));
+      Object.entries(resp).forEach(([id, r]) => { if (r.v === p.correcta) { const o = equipo(+id); o.st.aciertos = (o.st.aciertos || 0) + 1; } });
+      const gq = ganador ? equipo(ganador) : null;
+      const veredicto = document.createElement('div'); veredicto.className = 'veredicto-rel';
+      veredicto.innerHTML = gq ? `<span style="color:${gq.color}">${gq.forma} ${esc(gq.nombre)}</span> acertó primero · <span class="dorado">+1 regalo</span>` : 'Nadie acertó · no hay regalo';
+      const pie = $('#capa .pie'); pie.innerHTML = ''; pie.appendChild(veredicto); gsap.from(veredicto, { scale: 0.7, opacity: 0, duration: 0.5, ease: 'back.out(2)', transformOrigin: 'left center' });
+      SND(gq ? 'bien' : 'mal');
+      E.texto = gq ? `Relámpago: +1 para ${gq.nombre}` : 'Relámpago: nadie acertó'; sync();
       $('#capa .votos').innerHTML = Object.entries(resp).map(([id, r]) => { const o = equipo(+id); const ok = r.v === p.correcta; return `<div class="voto"><span style="color:${o.color}">${o.forma} ${esc(o.nombre.toUpperCase())}</span><span class="${ok ? 'si' : 'no'}">${(r.t / 1000).toFixed(1)} S ${ok ? '✓' : '✕'}${+id === ganador ? ' · +1' : ''}</span></div>`; }).join('');
-      await pausa(2200);
-      if (ganador) await ganar(equipo(ganador), 1);
+      await pausa(2600);
+      if (ganador) { ganados[ganador]++; await ganar(equipo(ganador), 1, { rapido: false }); }
       await cerrarCapa();
     }
+    // resumen de lo que dejó la ronda relámpago
+    const filas = todos.map(equipo).sort((a, b) => ganados[b.id] - ganados[a.id]);
+    abrirCapa(`<div class="contenido compacta"><p class="etiqueta">Ronda relámpago · resultado</p>${apilado(['Así quedó', 'el relámpago'])}<div class="ranking">${filas.map((o) => `<div class="fila" style="--c:${o.color}"><span class="pos">${ganados[o.id] ? '★' : ''}</span><span class="forma">${o.forma}</span><span>${esc(o.nombre)}</span><span class="reg">${ganados[o.id] ? '+' + ganados[o.id] : '0'}</span></div>`).join('')}</div></div>`);
+    gsap.from('#capa .ranking .fila', { x: -50, opacity: 0, stagger: 0.15, duration: 0.5 });
+    await pausa(4200); await cerrarCapa();
+  }
+
+  /* ----- Premios de Nochebuena (al final, antes de los resultados) ----- */
+  const PREMIOS = [
+    { titulo: 'Sabelotodo de la novena', desc: 'Más respuestas correctas', val: (q) => q.st.aciertos || 0, mayor: true, unidad: 'aciertos' },
+    { titulo: 'A prueba de Grinch', desc: 'Al que menos regalos le robó el Grinch', val: (q) => q.st.robados || 0, mayor: false, unidad: 'robados' },
+    { titulo: 'Corazón de reno', desc: 'Más retos y duelos ganados', val: (q) => (q.st.retos || 0) + (q.st.duelos || 0), mayor: true, unidad: 'ganados' }
+  ];
+  async function premiosFinales() {
+    const eqs = registrados(); if (eqs.length < 2) return;
+    gsap.to('#dado-zona', { opacity: 0, duration: 0.3 }); hud('');
+    camaraGeneral();
+    E.texto = 'Premios de Nochebuena · mira el TV'; sync();
+    abrirCapa(`<div class="contenido"><p class="etiqueta">Se acabó el camino</p>${apilado(['Premios de', 'Nochebuena'], 'gigante')}<p class="cuerpo" style="margin-top:30px">Antes de los resultados, Santa reparte ${PREMIOS.length} premios.<br>Cada premio vale <span class="dorado">+1 regalo</span>. Si hay empate, se lo llevan todos los empatados.</p></div>`);
+    gsap.from('#capa .linea', { y: 40, opacity: 0, stagger: 0.12, duration: 0.7, ease: 'power3.out' });
+    HABLA('santa');
+    await pausa(5000); await cerrarCapa();
+    for (const pr of PREMIOS) {
+      const vals = eqs.map((q) => pr.val(q));
+      const mejor = pr.mayor ? Math.max(...vals) : Math.min(...vals);
+      let ganadores = eqs.filter((q) => pr.val(q) === mejor);
+      let nota = '';
+      if (pr.mayor && mejor === 0) { ganadores = []; nota = 'Nadie sumó en esta categoría'; }
+      else if (ganadores.length === eqs.length) { ganadores = []; nota = 'Empate entre todos · nadie se lo lleva'; }
+      const filas = eqs.slice().sort((a, b) => pr.mayor ? pr.val(b) - pr.val(a) : pr.val(a) - pr.val(b));
+      abrirCapa(`<div class="contenido compacta"><p class="etiqueta">Premio · ${esc(pr.desc)}</p>${apilado([pr.titulo])}<div class="ranking premio">${filas.map((q) => { const g = ganadores.includes(q); return `<div class="fila ${g ? 'gana' : 'apagada'}" style="--c:${q.color}"><span class="pos">${g ? '★' : ''}</span><span class="forma">${q.forma}</span><span>${esc(q.nombre)}<span class="etiqueta" style="display:block;font-size:20px">${pr.val(q)} ${pr.unidad}</span></span><span class="reg">${g ? '+1' : ''}</span></div>`; }).join('')}</div>${nota ? `<p class="cuerpo" style="margin-top:24px">${nota}</p>` : ''}</div>`);
+      gsap.from('#capa .ranking .fila', { x: -50, opacity: 0, stagger: 0.15, duration: 0.5 });
+      await pausa(1600);
+      if (ganadores.length) {
+        SND('bien');
+        ganadores.forEach((q) => { q.regalos += 1; (q.st.premios = q.st.premios || []).push(pr.titulo); if (S3) S3.regalos(q.id, q.regalos); latido(`#capa .fila.gana .reg`); });
+        renderMarcador();
+      }
+      await pausa(3000); await cerrarCapa();
+    }
+  }
+  // por qué ganó el primero (sobre todo si hay empate en regalos)
+  function razonVictoria(rank) {
+    const [a, b] = rank; if (!b) return '';
+    if (a.regalos > b.regalos) return `Ganan con ${a.regalos} regalos · ${a.regalos - b.regalos} más que ${esc(b.nombre)}`;
+    if ((a.llegada || 99) !== (b.llegada || 99)) return `Empate a ${a.regalos} regalos · desempata quien llegó primero a la meta`;
+    if (a.pos !== b.pos) return `Empate a ${a.regalos} regalos · desempata quien quedó más adelante en el camino (casilla ${a.pos})`;
+    return `Empate total a ${a.regalos} regalos · comparten la victoria`;
   }
 
   /* ---------------- Fin ---------------- */
   function ranking() { return registrados().slice().sort((a, b) => b.regalos - a.regalos || (a.llegada || 99) - (b.llegada || 99) || b.pos - a.pos); }
   async function finPartida() {
+    await premiosFinales();
     E.fase = 'fin'; espera = null; guardar(); sync();
     const rank = ranking(); const g = rank[0];
     const entregados = rank.reduce((a, q) => a + q.regalos, 0);
     mostrarVista('v-fin');
-    $('#v-fin').innerHTML = `<div class="contenido"><p class="etiqueta">Resultados · Nochebuena</p>${apilado(['Ganan', esc(g.nombre)], 'gigante')}<div class="ranking">${rank.map((q, i) => `<div class="fila" style="--c:${q.color}"><span class="pos">${i + 1}.º</span><span class="forma">${q.forma}</span><span>${esc(q.nombre)}<span class="etiqueta" style="display:block;font-size:20px">RETOS ${q.st.retos}/${q.st.retosJ} · PREGUNTAS ${q.st.preg}/${q.st.pregJ} · ROBADOS ${q.st.robados}</span></span><span class="reg">${q.regalos}</span></div>`).join('')}</div></div>${S3 ? '' : `<div style="position:absolute;right:160px;top:260px;width:420px;height:420px">${figuraHTML(g)}</div>`}`;
+    $('#v-fin').innerHTML = `<div class="contenido"><p class="etiqueta">Resultados · Nochebuena</p>${apilado(['Ganan', esc(g.nombre)], 'gigante')}<p class="razon">${razonVictoria(rank)}</p><div class="ranking">${rank.map((q, i) => `<div class="fila" style="--c:${q.color}"><span class="pos">${i + 1}.º</span><span class="forma">${q.forma}</span><span>${esc(q.nombre)}<span class="etiqueta" style="display:block;font-size:20px">${(q.st.premios || []).length ? '★ ' + q.st.premios.join(' · ').toUpperCase() + ' · ' : ''}${q.llegada ? `META ${q.llegada}.º` : `CASILLA ${q.pos}`} · ACIERTOS ${q.st.aciertos || 0} · ROBADOS ${q.st.robados}</span></span><span class="reg">${q.regalos}</span></div>`).join('')}</div></div>${S3 ? '' : `<div style="position:absolute;right:160px;top:260px;width:420px;height:420px">${figuraHTML(g)}</div>`}`;
     if (S3) { S3.camTurno(g.id, 1.6).then(() => S3.celebrar(g.id)); } else $('#v-fin .figura').style.transform = 'translateX(-50%) scale(2)';
     gsap.from('#v-fin .linea', { y: 50, opacity: 0, stagger: 0.15, duration: 0.8, ease: 'power3.out' });
     gsap.from('#v-fin .ranking .fila', { x: -60, opacity: 0, stagger: 0.15, duration: 0.6, delay: 0.6 });
@@ -911,8 +1049,19 @@
   $('#btn-volver').addEventListener('click', volverInicio);
   $('#cs-si').addEventListener('click', () => location.reload());
   $('#cs-no').addEventListener('click', cerrarConfirmar);
+  $('#mp-seguir').addEventListener('click', cerrarPausa);
+  $('#mp-reiniciar').addEventListener('click', reiniciarPartida);
+  $('#mp-salir').addEventListener('click', () => location.reload());
   document.addEventListener('keydown', (e) => {
     const k = e.key.toLowerCase();
+    if (enPausa()) { // menú de pausa: flechas, Enter y Escape
+      const bs = $$('#menu-pausa .mp-botones button'); const i = bs.indexOf(document.activeElement);
+      if (['arrowdown', 'arrowright', 'tab'].includes(k)) { e.preventDefault(); bs[(i + 1) % bs.length].focus(); }
+      else if (['arrowup', 'arrowleft'].includes(k)) { e.preventDefault(); bs[(i - 1 + bs.length) % bs.length].focus(); }
+      else if (k === 'enter' || k === ' ') { e.preventDefault(); (document.activeElement && bs.includes(document.activeElement) ? document.activeElement : bs[0]).click(); }
+      else if (k === 'escape' || k === 'x' || k === 'backspace') cerrarPausa();
+      return;
+    }
     if (confirmando()) { // el diálogo se maneja con flechas y Enter
       if (['arrowleft', 'arrowright', 'arrowup', 'arrowdown', 'tab'].includes(k)) { e.preventDefault(); (document.activeElement === $('#cs-si') ? $('#cs-no') : $('#cs-si')).focus(); }
       else if (k === 'enter' || k === ' ') { e.preventDefault(); document.activeElement.click(); }
@@ -927,7 +1076,7 @@
       else if (k === 'enter' || k === ' ') { e.preventDefault(); menu[menuSel].f(); }
       return;
     }
-    if (k === 'x' || k === 'backspace') { volverInicio(); return; }
+    if (k === 'x' || k === 'backspace' || (k === 'escape' && E.fase === 'juego')) { volverInicio(); return; }
     if (E.fase === 'lobby') {
       if (k === 'r') registrarDemo();
       else if (k === 'enter' && puedeEmpezar()) empezarPartida();
@@ -951,6 +1100,11 @@
     addEventListener('escena3d', () => res(window.Escena3D), { once: true });
     setTimeout(() => res(null), 12000);
   });
-  Promise.all([cargarImagenes(), listo3D]).then(([, s]) => { S3 = s; document.body.classList.toggle('tres-d', !!S3); conectarSonidos(); pintarBotonSonido(); if (window.Sonido) panelSonido = Sonido.montarPanel($('#btn-sonido'), { alCambiar: pintarBotonSonido }); irTitulo(); });
-  window.__juego = { get E() { return E; }, get S3() { return S3; }, entrada, dado: (n) => { dadoForzado = n; }, resolver, rondaRelampago, finPartida, mostrarVista, abrirCapa, cerrarCapa };
+  Promise.all([cargarImagenes(), listo3D]).then(([, s]) => { S3 = s; document.body.classList.toggle('tres-d', !!S3); conectarSonidos(); pintarBotonSonido(); if (window.Sonido) panelSonido = Sonido.montarPanel($('#btn-sonido'), { alCambiar: pintarBotonSonido }); irTitulo();
+    // «Reiniciar partida» del menú de pausa: arranca otra vez con los mismos equipos
+    let reinicio = null; try { reinicio = sessionStorage.getItem('sg24-reinicio'); sessionStorage.removeItem('sg24-reinicio'); } catch (e) {}
+    const g = reinicio && leerGuardado();
+    if (g && g.E && g.E.fase === 'lobby') { E = clonar(g.E); SNAP = null; iniciarRed(); empezarPartida(); }
+  });
+  window.__juego = { get E() { return E; }, abrirPausa, cerrarPausa, premiosFinales, llegarMeta, explicarUltimaRonda, get S3() { return S3; }, entrada, dado: (n) => { dadoForzado = n; }, resolver, rondaRelampago, finPartida, mostrarVista, abrirCapa, cerrarCapa };
 })();

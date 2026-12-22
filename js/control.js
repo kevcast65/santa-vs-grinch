@@ -135,6 +135,7 @@
       case 'registro': return pantallaRegistro();
       case 'listo': return pantallaListo();
       case 'espera': return pantallaEspera();
+      case 'pausa': return `${figura(vista.personaje, 'quieto')}${apilado(['Juego', 'en pausa'])}<p class="texto ceniza" style="margin-top:20px">El TV detuvo el juego un momento. Los relojes esperan.</p>`;
       case 'cerrado': return `<div class="estado-c">${apilado(['Partida', 'en curso'])}<p class="texto ceniza" style="margin-top:20px">Este trineo no se registró antes de empezar.</p></div>`;
       case 'fin': return `${figura(vista.personaje, vista.puesto === 1 ? 'fiesta' : 'quieto')}${apilado(vista.puesto === 1 ? ['¡Ganaron', 'la Nochebuena!'] : [`Puesto ${vista.puesto}`, `de ${vista.total}`])}<div class="stat" style="margin-top:20px"><span>REGALOS</span><b>${vista.regalos}</b></div><p class="texto ceniza" style="margin-top:20px">Gracias por jugar. Mira el TV.</p>`;
       case 'dado': return pantallaDado();

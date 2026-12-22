@@ -68,6 +68,7 @@
     <div id="ayuda" hidden></div>
     <p id="red-estado" class="etiqueta"></p>
     <button id="btn-volver" type="button" aria-label="Volver al inicio" hidden><svg viewBox="0 0 24 24" width="30" height="30" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M15 5l-7 7 7 7"/></svg><span>INICIO</span></button>
+    <div id="menu-pausa" role="dialog" aria-modal="true" aria-labelledby="mp-tit" hidden><div class="cs-caja mp-caja"><p class="etiqueta" id="mp-ronda"></p><p id="mp-tit">Pausa</p><p class="cs-sub">El juego está congelado: los relojes y las animaciones esperan.</p><div class="mp-botones"><button type="button" class="boton primario" id="mp-seguir">CONTINUAR</button><button type="button" class="boton" id="mp-reiniciar">REINICIAR PARTIDA</button><button type="button" class="boton" id="mp-salir">SALIR AL INICIO</button></div><p class="pista mp-pista">ESC = CONTINUAR · LA PARTIDA SE GUARDA AL INICIO DE CADA TURNO</p></div></div>
     <div id="confirmar-salir" role="dialog" aria-modal="true" aria-labelledby="cs-tit" hidden><div class="cs-caja"><p id="cs-tit">¿Volver al inicio?</p><p class="cs-sub">La partida queda guardada al inicio del turno actual. Desde el inicio la retoman con «Continuar».</p><div class="cs-botones"><button type="button" class="boton primario" id="cs-si">SÍ, VOLVER</button><button type="button" class="boton" id="cs-no">SEGUIR JUGANDO</button></div></div></div>
     <button id="btn-sonido" type="button" aria-label="Apagar el sonido" title="Sonido (M)"></button>
   </div>
@@ -79,8 +80,8 @@
   <script src="https://unpkg.com/peerjs@1.5.4/dist/peerjs.min.js"></script>
   <script src="contenido.js"></script>
   <script src="js/red.js"></script>
-  <script src="js/sonido.js?v=3"></script>
-  <script src="js/tv.js?v=6"></script>
-  <script type="module" src="js/escena3d.js?v=2"></script>
+  <script src="js/sonido.js?v=4"></script>
+  <script src="js/tv.js?v=7"></script>
+  <script type="module" src="js/escena3d.js?v=3"></script>
 </body>
 </html>

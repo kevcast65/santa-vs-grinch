@@ -73,6 +73,7 @@
     robo() { const t = ahora(); const f = ruido(t, 0.35, 0.3, 'bandpass', 900, 2); f.frequency.exponentialRampToValueAtTime(4000, t + 0.3); osc('square', 520, t + 0.15, 0.25, 0.08, efectos, 160); },
     'grinch-sale'() { const t = ahora(); [60, 57, 53, 48].forEach((n, i) => osc('triangle', NOTA(n), t + i * 0.12, 0.14, 0.2)); },
     santa() { const t = ahora(); cascabeles(t, 40, 0.2, 0.1); [72, 76, 79, 84, 88].forEach((n, i) => campana(NOTA(n), t + 0.4 + i * 0.14, 1.2, 0.13)); },
+    'santa-rapido'() { const t = ahora(); cascabeles(t, 14, 0.2, 0.08); [79, 84, 88].forEach((m, i) => campana(NOTA(m), t + 0.2 + i * 0.08, 0.7, 0.12)); },
     meta() { const t = ahora(); [60, 64, 67, 72, 76, 79, 84].forEach((n, i) => { osc('triangle', NOTA(n), t + i * 0.09, 0.5, 0.18); campana(NOTA(n + 12), t + i * 0.09, 0.9, 0.08); }); osc('triangle', NOTA(72), t + 0.75, 1.4, 0.22); osc('triangle', NOTA(76), t + 0.75, 1.4, 0.18); osc('triangle', NOTA(79), t + 0.75, 1.4, 0.16); cascabeles(t + 0.6, 24, 0.2, 0.06); },
     bien() { const t = ahora(); campana(NOTA(88), t, 0.9, 0.24); campana(NOTA(93), t + 0.12, 1.3, 0.24); },
     mal() { const t = ahora(); osc('sawtooth', 220, t, 0.28, 0.14, efectos, 150); osc('sawtooth', 165, t + 0.25, 0.45, 0.14, efectos, 100); },
@@ -129,24 +130,39 @@
     [[67, 1], [72, 1], [72, .5], [74, .5], [72, .5], [71, .5], [69, 1], [69, 1], [69, 1], [74, 1], [74, .5], [76, .5], [74, .5], [72, .5], [71, 1], [67, 1], [67, 1],
       [76, 1], [76, .5], [77, .5], [76, .5], [74, .5], [72, 1], [69, 1], [67, .5], [67, .5], [69, 1], [74, 1], [71, 1], [72, 3], [0, 4]]
   ];
-  let melodiaI = 0;
+  // Cada vuelta de melodía va por su propia pista: al cortar o reiniciar, la
+  // pista vieja se apaga y no se encima con la nueva. Solo se programa con el
+  // audio corriendo (antes del primer toque el navegador lo tiene en pausa y
+  // las vueltas se apilaban para sonar todas juntas al desbloquear).
+  let melodiaI = 0; let pista = null;
+  function cortarPista() {
+    if (!pista) return; const vieja = pista; pista = null;
+    const t = ahora(); vieja.gain.cancelScheduledValues(t); vieja.gain.setTargetAtTime(0, t, 0.08);
+    setTimeout(() => { try { vieja.disconnect(); } catch (e) {} }, 600);
+  }
   function tocarMelodia() {
+    clearTimeout(relojMusica); relojMusica = null;
     if (!ambienteOn || !ctx) return;
-    if (archivos.ambiente && archivos.ambiente.length) { tocarArchivo('ambiente', musica, true); return; }
+    if (ctx.state !== 'running') { relojMusica = setTimeout(tocarMelodia, 500); return; }
+    if (archivos.ambiente && archivos.ambiente.length) { if (!fuenteAmbiente) tocarArchivo('ambiente', musica, true); return; }
+    cortarPista();
+    pista = ctx.createGain(); pista.gain.value = 1; pista.connect(musica);
     const mel = MELODIAS[melodiaI++ % MELODIAS.length];
     const negra = 0.42; let t = ahora() + 0.1;
     const bajos = [48, 53, 55, 48];
     mel.forEach(([n, d], i) => {
-      if (n) { campana(NOTA(n + 12), t, 1.6, 0.22, musica); if (i % 4 === 0) osc('triangle', NOTA(bajos[(i / 4) % 4 | 0]), t, negra * 2, 0.12, musica); }
+      if (n) { campana(NOTA(n + 12), t, 1.6, 0.22, pista); if (i % 4 === 0) osc('triangle', NOTA(bajos[(i / 4) % 4 | 0]), t, negra * 2, 0.12, pista); }
       t += d * negra;
     });
     const dur = mel.reduce((a, [, d]) => a + d, 0) * negra;
     relojMusica = setTimeout(tocarMelodia, (dur + 2) * 1000);
   }
   function ambiente(on = true) {
-    ambienteOn = on; if (!iniciar()) return;
-    clearTimeout(relojMusica);
-    if (on) tocarMelodia(); else if (fuenteAmbiente) { try { fuenteAmbiente.stop(); } catch (e) {} fuenteAmbiente = null; }
+    if (!iniciar()) { ambienteOn = on; return; }
+    if (on && ambienteOn && (pista || fuenteAmbiente || relojMusica)) return; // ya suena: no se arranca otra
+    ambienteOn = on;
+    clearTimeout(relojMusica); relojMusica = null;
+    if (on) tocarMelodia(); else { cortarPista(); if (fuenteAmbiente) { try { fuenteAmbiente.stop(); } catch (e) {} fuenteAmbiente = null; } }
   }
   function agachar(seg = 3) { // baja la música mientras pasa un momento
     if (!ctx) return; const t = ahora();

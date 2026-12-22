@@ -504,6 +504,12 @@ function camGeneral(dur = 1.4) {
     gsap.to(mira, { x: -4.2, y: 0.5, z: 0, duration: dur, ease: 'power3.inOut' })
   ]);
 }
+// deja el giro del mundo entre la salida y la meta (sin vueltas enteras de más)
+function normalizarGiro() {
+  gsap.killTweensOf(mundo.rotation);
+  const vuelta = Math.PI * 2; const z = mundo.rotation.z;
+  mundo.rotation.z = z - Math.floor((z + ANG / 2) / vuelta) * vuelta;
+}
 const girarA = (pos, dur = 1.2) => gsap.to(mundo.rotation, { z: pos * ANG, duration: dur, ease: 'power2.inOut' });
 function vistaDe(eq, dur) {
   return Promise.all([
@@ -514,17 +520,18 @@ function vistaDe(eq, dur) {
 function camTurno(id, dur = 1.4) {
   const eq = equipos.get(id); if (!eq) return Promise.resolve();
   quietoTitulo(dur);
-  // giro por el camino más corto
-  const obj = eq.pos * ANG; const vuelta = Math.PI * 2;
-  mundo.rotation.z = obj + Math.round((mundo.rotation.z - obj) / vuelta) * vuelta;
+  normalizarGiro();
   return Promise.all([girarA(eq.pos, dur), vistaDe(eq, dur)]);
 }
 
 async function transicion(id) {
   const eq = equipos.get(id); if (!eq) return;
   quietoTitulo(1);
-  const obj = eq.pos * ANG; const vuelta = Math.PI * 2;
-  const z0 = mundo.rotation.z; const destino = obj + Math.round((z0 - obj) / vuelta) * vuelta;
+  // El camino va de la salida (0) a la meta (24): el planeta gira siempre por
+  // el camino, nunca por el "atajo" que cruza la salida (eso se veía como un
+  // giro hacia atrás y luego una vuelta entera hacia adelante).
+  normalizarGiro();
+  const destino = eq.pos * ANG; const z0 = mundo.rotation.z;
   const dist = Math.abs(destino - z0);
   const giro = Math.min(2.2, 0.5 + dist * 0.9);
   ev('transicion');
@@ -719,6 +726,58 @@ async function santaRegala(id, n = 2, { alEntregar } = {}) {
   await vistaDe(eq, 1.1);
 }
 
+/* --- versión corta: Santa cruza rápido por arriba y caen los regalos ---
+   Para cada vez que un equipo gana regalos (pregunta, reto, bonos), sin mover
+   la cámara: dura poco más de un segundo y medio. */
+async function santaRapido(id, n = 1) {
+  const eq = equipos.get(id); if (!eq || n <= 0) return;
+  const pT = v3(); eq.obj.g.getWorldPosition(pT);
+  // de izquierda a derecha de la cámara, por encima del trineo
+  const frente = new THREE.Vector3().subVectors(mira, camera.position).normalize();
+  const lado = frente.clone().cross(Y).normalize();
+  const arriba = Y.clone();
+  const a = pT.clone().add(lado.clone().multiplyScalar(-11)).add(arriba.clone().multiplyScalar(4.8)).add(frente.clone().multiplyScalar(1.5));
+  const m = pT.clone().add(arriba.clone().multiplyScalar(3.6));
+  const b = pT.clone().add(lado.clone().multiplyScalar(11)).add(arriba.clone().multiplyScalar(5.4)).add(frente.clone().multiplyScalar(2));
+  const ruta = new THREE.CatmullRomCurve3([a, m, b]);
+  const sg = santa.g; const escala = sg.scale.x; sg.scale.setScalar(escala * 0.7); sg.visible = true; ev('santa-rapido');
+  gsap.to(luzSanta, { intensity: 6, duration: 0.3 });
+  const estado = { u: 0 }; let ultima = 0; let solto = false; const p = v3(); const tg = v3();
+  let listo; const todos = new Promise((r) => { listo = r; }); let entregados = 0;
+  const soltar = () => {
+    solto = true; const desde = sg.position.clone();
+    for (let k = 0; k < n; k++) {
+      const rg = regalo(0.3, eq.regalos + k + eq.id); rg.scale.setScalar(0.62);
+      rg.position.copy(desde); scene.add(rg);
+      const destino = v3(); eq.obj.carga.getWorldPosition(destino);
+      destino.x += (k - (n - 1) / 2) * 0.3; destino.y += 0.25 + k * 0.15;
+      const d = 0.75 + k * 0.12;
+      gsap.to(rg.position, { x: destino.x, z: destino.z, duration: d, ease: 'none' });
+      gsap.to(rg.position, { y: destino.y, duration: d, ease: 'bounce.out' });
+      gsap.to(rg.rotation, { x: Math.random() * 4, y: Math.random() * 6, duration: d });
+      gsap.delayedCall(d, () => {
+        rg.removeFromParent(); eq.regalos++; pintarCarga(eq); ev('regalo-cae', k);
+        gsap.fromTo(eq.obj.g.scale, { y: 0.62 * 0.8 }, { y: 0.62, duration: 0.4, ease: 'elastic.out(1.2, 0.4)' });
+        if (++entregados === n) listo();
+      });
+    }
+  };
+  await gsap.to(estado, {
+    u: 1, duration: 1.5, ease: 'sine.inOut',
+    onUpdate: () => {
+      ruta.getPointAt(estado.u, p); ruta.getPointAt(Math.min(estado.u + 0.01, 1), tg);
+      sg.position.copy(p); sg.lookAt(tg); sg.rotateY(-Math.PI / 2);
+      luzSanta.position.copy(p).add(new THREE.Vector3(0, 1, 1));
+      if (estado.u - ultima > 0.012) { ultima = estado.u; soltarChispa(p.clone().add(tg.clone().sub(p).normalize().multiplyScalar(-1))); }
+      if (!solto && estado.u > 0.42) soltar();
+    }
+  });
+  sg.visible = false; sg.scale.setScalar(escala);
+  gsap.to(luzSanta, { intensity: 0, duration: 0.3 });
+  await todos;
+  celebrar(id);
+}
+
 /* --- momento: llegada a la meta (el árbol se enciende, confeti) --- */
 async function llegada(id, dur = 4.5) {
   const eq = equipos.get(id); if (!eq) return;
@@ -768,5 +827,5 @@ await document.fonts.load('100px "Changa One"').catch(() => {});
 construirCasillas(); poblar(); arcos(); hornear(planeta);
 camera.position.set(-8.5, 3, 40); mira.set(-9.5, 0.5, 0);
 frame();
-window.Escena3D = { eventos: (f) => { oyente = f; }, transicion, retrato, ponerEquipos, actualizarEquipo, camTitulo, camGeneral, camTurno, mover, saltar, regalos, celebrar, dado: tirarDado, grinchRoba, santaRegala, llegada, destello, _: { THREE, scene, camera, mira, equipos } };
+window.Escena3D = { eventos: (f) => { oyente = f; }, transicion, retrato, ponerEquipos, actualizarEquipo, camTitulo, camGeneral, camTurno, mover, saltar, regalos, celebrar, dado: tirarDado, grinchRoba, santaRegala, santaRapido, llegada, destello, _: { THREE, scene, camera, mira, equipos } };
 dispatchEvent(new Event('escena3d'));

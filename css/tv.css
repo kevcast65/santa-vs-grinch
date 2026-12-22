@@ -350,3 +350,32 @@ body.capa-abierta #marcador { opacity: 0; }
 .lobby-cabeza .apilado { font-size: 104px; }
 .lobby-instruccion { top: 304px; }
 .cs-botones .boton:focus { outline: none; box-shadow: 0 0 0 4px #0d1230, 0 0 0 8px var(--dorado); transform: scale(1.03); }
+
+/* ---- Avisos de ronda, menú de pausa, relámpago y premios ---- */
+#marcador .aviso-ronda { margin: 10px 0 4px; padding: 10px 16px; border-radius: 14px; background: rgba(255,201,74,.14); border: 2px solid rgba(255,201,74,.55); color: var(--dorado); font-family: var(--mono); font-size: 19px; letter-spacing: .1em; line-height: 1.3; }
+#marcador .aviso-ronda.ultima { background: rgba(230,57,70,.2); border-color: var(--rojo); color: #fff; animation: latir-aviso 1.6s ease-in-out infinite; }
+@keyframes latir-aviso { 50% { box-shadow: 0 0 24px rgba(230,57,70,.6); } }
+#menu-pausa { position: absolute; inset: 0; z-index: 75; display: grid; place-items: center; background: rgba(2,4,12,.8); }
+#menu-pausa[hidden] { display: none; }
+.mp-caja { width: 860px; text-align: center; }
+#mp-tit { font-family: var(--display); font-size: 110px; line-height: 1; margin-top: 8px; }
+.mp-botones { display: flex; flex-direction: column; gap: 20px; margin-top: 40px; }
+.mp-botones .boton { min-width: 0; width: 100%; text-align: center; }
+.mp-botones .boton:focus { outline: none; box-shadow: 0 0 0 4px #0d1230, 0 0 0 8px var(--dorado); transform: scale(1.02); }
+.mp-botones .boton.confirmar { background: var(--rojo); border-color: var(--rojo); color: #fff; }
+.mp-pista { margin-top: 30px; }
+.reglas-rel { margin-top: 40px; display: grid; gap: 18px; font-size: 40px; line-height: 1.25; }
+.reglas-rel b { color: #fff; }
+.veredicto-rel { margin-top: 26px; font-family: var(--display); font-size: 54px; line-height: 1.1; }
+.ranking .fila.apagada { opacity: .45; }
+.ranking .fila.gana { background: rgba(255,201,74,.12); border-radius: 16px; }
+.ranking.premio .fila .pos { color: var(--dorado); }
+#v-fin .razon { margin: 14px 0 8px; font-size: 34px; color: var(--dorado); line-height: 1.3; max-width: 1200px; }
+.contenido.compacta .ranking { margin-top: 18px; }
+.contenido.compacta .ranking .fila { padding: 12px 0; font-size: 38px; }
+.votos.rel { display: grid; grid-template-columns: 1fr 1fr; column-gap: 64px; width: auto; margin-top: 34px; }
+.votos.rel .voto { padding: 12px 0; font-size: 28px; }
+#capa .pie .veredicto-rel { margin-top: 0; font-size: 50px; }
+#v-fin .ranking { margin-top: 22px; }
+#v-fin .ranking .fila { padding: 14px 0; }
+#v-fin .ranking .fila .etiqueta { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 760px; }
