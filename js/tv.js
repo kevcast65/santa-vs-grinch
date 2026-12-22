@@ -9,6 +9,7 @@
   let S3 = null; // escena 3D (js/escena3d.js); si no carga, queda el tablero plano
   const $ = (s, r = document) => r.querySelector(s);
   const $$ = (s, r = document) => Array.from(r.querySelectorAll(s));
+  gsap.ticker.lagSmoothing(120, 40); // un cuadro lento atrasa la animación, no la hace saltar
   let pausado = false; // menú de pausa abierto: el juego se congela
   const dormir = (ms) => new Promise((r) => setTimeout(r, ms));
   const pausa = async (ms) => { await dormir(ms); while (pausado) await dormir(150); };
@@ -104,7 +105,7 @@
     host = Red.crearHost(E.sala, {
       alEstado: (s) => { const t = { conectando: 'CONECTANDO…', listo: 'SALA ABIERTA', reconectando: 'RECONECTANDO…', reintentando: 'ABRIENDO SALA…' }[s] || s; $('#red-estado').textContent = t; },
       alConectar: () => {},
-      alDesconectar: (conn) => { if (conn.eq) { renderLobby(); } },
+      alDesconectar: (conn) => { if (conn.eq) { renderLobby(); if (E.fase === 'juego') renderMarcador(); } },
       alMensaje: recibir
     });
   }
@@ -118,7 +119,9 @@
       if (q.registrado && q.cid && q.cid !== m.cid) { conn.send({ t: 'ocupado', nombre: q.nombre }); return; }
       if (!q.registrado && E.fase !== 'lobby') { conn.send({ t: 'cerrado' }); return; }
       conn.eq = q.id; conn.cid = m.cid;
-      enviarVista(conn); renderLobby();
+      // el mismo celular volvió: se suelta su conexión anterior
+      host.conexiones.forEach((c) => { if (c !== conn && c.cid === m.cid) { c.eq = null; host.conexiones.delete(c); try { c.close(); } catch (e) {} } });
+      enviarVista(conn); renderLobby(); if (E.fase === 'juego') renderMarcador();
       return;
     }
     if (m.t === 'tomar') {
@@ -139,6 +142,8 @@
       guardar(); renderLobby(); sync(); return;
     }
     if (m.t === 'editar' && E.fase === 'lobby') { eq.registrado = false; guardar(); renderLobby(); sync(); return; }
+    // un toque que llegó tarde (de una pantalla que ya pasó) no cuenta
+    if (m.t === 'in' && m.clave && (!espera || m.clave !== espera.clave)) { enviarVista(conn); return; }
     if (m.t === 'in') entrada({ eq: eq.id, accion: m.accion, valor: m.valor });
   }
 
@@ -395,7 +400,7 @@
     sync();
     // Sorteo de orden
     mostrarVista('v-juego'); construirTablero(); renderMarcador();
-    camaraGeneral(true);
+    if (S3) S3.camGeneral(1.2, true); else camaraGeneral(true);
     abrirCapa(`<div class="contenido">${apilado(['Orden', 'de salida'])}<div class="ranking">${ids.map((id, i) => { const q = equipo(id); return `<div class="fila" style="--c:${q.color}"><span class="pos">${i + 1}.º</span><span class="forma">${q.forma}</span><span>${esc(q.nombre)}</span><span></span></div>`; }).join('')}</div></div>`);
     gsap.from('#capa .ranking .fila', { x: -60, opacity: 0, stagger: 0.25, duration: 0.6, ease: 'power3.out' });
     await pausa(3200); cerrarCapa();
@@ -469,6 +474,7 @@
     });
   }
   async function moverPasos(q, hasta) {
+    pintarProgreso({ [q.id]: hasta }, Math.abs(hasta - q.pos) * 0.45);
     if (S3) { await S3.mover(q.id, hasta); q.pos = hasta; renderMarcador(); return; }
     const ficha = $(`#ficha-${q.id}`);
     const dir = hasta > q.pos ? 1 : -1;
@@ -483,7 +489,7 @@
     acomodarFichas(); renderMarcador();
   }
   async function saltar(q, hasta) {
-    if (S3) { await S3.saltar(q.id, hasta); q.pos = hasta; renderMarcador(); return; }
+    if (S3) { pintarProgreso({ [q.id]: hasta }, 1.8); await S3.saltar(q.id, hasta); q.pos = hasta; renderMarcador(); return; }
     const ficha = $(`#ficha-${q.id}`);
     const tl = gsap.timeline();
     tl.to(ficha.querySelector('.salto'), { y: -220, scale: 1.25, duration: 0.6, ease: 'power2.out' })
@@ -517,9 +523,36 @@
     if (!E) return;
     const turnoId = E.fase === 'juego' && E.orden.length ? E.orden[E.turno] : null;
     const filas = registrados().slice().sort((a, b) => b.regalos - a.regalos || b.pos - a.pos).map((q) =>
-      `<div class="fila ${q.id === turnoId ? 'turno' : ''}" style="--c:${q.color}"><span class="forma">${q.forma}</span><span class="nom">${esc(q.nombre)}<span class="cas">${q.pos === META ? 'EN LA META' : 'CASILLA ' + String(q.pos).padStart(2, '0')}${q.bot ? ' · MÁQUINA' : ''}</span></span><span class="reg" data-eq="${q.id}">${q.regalos}</span></div>`).join('');
+      `<div class="fila ${q.id === turnoId ? 'turno' : ''}" style="--c:${q.color}"><span class="forma">${q.forma}</span><span class="nom">${esc(q.nombre)}<span class="cas">${q.pos === META ? 'EN LA META' : 'CASILLA ' + String(q.pos).padStart(2, '0')}${q.bot ? ' · MÁQUINA' : sinCelular(q) ? ' · <b class="sin-cel">SIN CELULAR</b>' : ''}</span></span><span class="reg" data-eq="${q.id}">${q.regalos}</span></div>`).join('');
     const aviso = avisoRonda();
     $('#marcador').innerHTML = `<p class="etiqueta">Marcador · ronda ${E.ronda} de ${RONDAS_MAX}</p>${aviso ? `<p class="aviso-ronda ${E.terminaRonda || E.ronda >= RONDAS_MAX ? 'ultima' : ''}">${aviso}</p>` : ''}${filas}<div class="saco"><span class="etiqueta">Saco del Grinch</span><span class="num">${E.saco}</span></div>`;
+    pintarProgreso();
+  }
+  const sinCelular = (q) => !!(host && q.cid && !conexionesDe(q.id).length);
+
+  /* ----- Progreso: barra lateral ----- */
+  let claveProgreso = '';
+  function armarProgreso() {
+    const eqs = registrados(); const clave = eqs.map((q) => q.id + q.personaje).join() + !!S3;
+    if (clave === claveProgreso) return; claveProgreso = clave;
+    const cara = (q) => `<div class="cara-eq" data-eq="${q.id}" style="--c:${q.color}">${S3 ? `<img src="${S3.retrato(q.personaje, q.color, { solo: true })}" alt="">` : q.forma}</div>`;
+    $('#progreso').innerHTML = `<span class="pg-meta">🎄</span><div class="pg-via"><i></i>${eqs.map(cara).join('')}</div><span class="pg-ini">00</span>`;
+  }
+  // destinos: { equipo: casilla } para que las caras viajen junto con el trineo
+  function pintarProgreso(destinos = {}, seg = 0.4) {
+    if (!E || E.fase !== 'juego') return;
+    armarProgreso();
+    const turnoId = E.orden[E.turno]; const eqs = registrados(); const donde = (q) => destinos[q.id] ?? q.pos;
+    eqs.forEach((q) => {
+      const pos = donde(q); const juntos = eqs.filter((o) => donde(o) === pos); const k = juntos.indexOf(q);
+      // empatados: uno al lado del otro; arriba hay menos espacio por el marcador
+      const paso = pos < 7 ? 52 : 46 / Math.max(1, juntos.length - 1);
+      $$(`.cara-eq[data-eq="${q.id}"]`).forEach((el) => {
+        el.style.transitionDuration = seg + 's'; el.classList.toggle('turno', q.id === turnoId);
+        el.style.bottom = pos / META * 100 + '%'; el.style.setProperty('--dx', -k * paso + 'px');
+      });
+    });
+    const via = $('#progreso .pg-via i'); via.style.transitionDuration = seg + 's'; via.style.height = Math.max(...eqs.map(donde)) / META * 100 + '%';
   }
   function hud(html, clase = '') { $('#hud-turno').className = clase; $('#hud-turno').innerHTML = html; if (html) gsap.from('#hud-turno > *', { y: 24, opacity: 0, stagger: 0.07, duration: 0.6, ease: 'power3.out' }); }
 
@@ -918,18 +951,36 @@
   }
 
   /* ----- Ronda relámpago ----- */
+  // Anuncio: nadie arranca hasta que todos sepan qué viene y digan «listos»
+  async function anunciarRelampago(todos) {
+    const listos = {};
+    const chips = () => todos.map(equipo).map((q) => `<div class="ar-eq ${listos[q.id] ? 'si' : ''}" style="--c:${q.color}">${S3 ? `<img src="${S3.retrato(q.personaje, q.color, { solo: true })}" alt="">` : ''}<span>${esc(q.nombre)}</span><b>${listos[q.id] ? '¡LISTOS!' : 'ESPERANDO…'}</b></div>`).join('');
+    E.texto = 'Mini competencia: ¿quién es el más rápido?';
+    abrirCapa(`<div class="anuncio-rel"><div class="ar-luces">${'<i></i>'.repeat(26)}</div><p class="ar-sobre">¡Un momento! Antes de la ronda ${E.ronda + 1}…</p><h1>¿Quién es el<br>más rápido?</h1><div class="ar-reglas"><div><b>3</b><span>preguntas para todos los equipos a la vez</span></div><div><b>10 s</b><span>para responder en el celular</span></div><div><b>+1</b><span>regalo al primero que acierte cada una</span></div></div><div class="ar-equipos">${chips()}</div><p class="ar-pie">Toquen «¡Estamos listos!» en el celular · empieza en <span class="reloj">30</span></p></div>`);
+    SND('santa'); if (window.Sonido) Sonido.agachar(5); HABLA('santa');
+    gsap.from('.anuncio-rel > *', { y: 50, opacity: 0, stagger: 0.12, duration: 0.6, ease: 'back.out(1.5)' });
+    await esperar({
+      acciones: ['listos', 'continuar'], equipos: todos, ms: 30000, tel: 'listos', bot: () => ({ accion: 'listos', ms: 2500 + rnd(2500) }),
+      datosTel: (id) => (listos[id] ? null : { ronda: E.ronda + 1 }),
+      alEntrada: (ev, fin) => {
+        if (ev.accion === 'continuar') { fin({}); return; }
+        if (listos[ev.eq]) return; listos[ev.eq] = true; SND('bien');
+        $('#capa .ar-equipos').innerHTML = chips(); sync();
+        if (todos.every((id) => listos[id])) fin({});
+      }
+    });
+    E.texto = '¡Prepárense! Miren el celular'; sync();
+    await pausa(700);
+    for (const n of [3, 2, 1]) { $('#capa').innerHTML = `<div class="cuenta-rel">${n}</div>`; SND('luz', 3 - n); gsap.from('.cuenta-rel', { scale: 2.2, opacity: 0, duration: 0.35, ease: 'power3.out' }); await pausa(850); }
+    await cerrarCapa();
+  }
   async function rondaRelampago() {
     camaraGeneral();
     hud('');
     const todos = registrados().map((o) => o.id);
     const ganados = {}; todos.forEach((id) => { ganados[id] = 0; });
     gsap.to('#dado-zona', { opacity: 0, duration: 0.3 });
-    E.texto = '¡Ronda relámpago! Atentos al celular'; sync();
-    SND('estrella');
-    abrirCapa(`<div class="contenido"><p class="etiqueta">Fin de la ronda ${E.ronda} · cada 3 rondas</p>${apilado(['¡Ronda', 'relámpago!'], 'gigante')}<div class="reglas-rel"><p><b>3 preguntas</b> para todos los equipos a la vez</p><p>Cada equipo responde en su celular · <b>10 segundos</b></p><p class="dorado">El primero que acierte gana +1 regalo</p></div></div>`);
-    gsap.from('#capa .linea', { y: 40, opacity: 0, stagger: 0.12, duration: 0.7, ease: 'power3.out' });
-    gsap.from('#capa .reglas-rel p', { x: -40, opacity: 0, stagger: 0.25, duration: 0.5, delay: 0.5 });
-    await pausa(6000); await cerrarCapa();
+    await anunciarRelampago(todos);
     for (let k = 1; k <= 3; k++) {
       const p = sacar('relampago');
       const letras = ['A', 'B', 'C', 'D'];
@@ -1094,7 +1145,7 @@
 
   /* ---------------- Arranque ---------------- */
   addEventListener('resize', ajustar);
-  ajustar(); cielo();
+  ajustar(); cielo(); Red.despierto();
   const listo3D = new Promise((res) => {
     if (window.Escena3D) return res(window.Escena3D);
     addEventListener('escena3d', () => res(window.Escena3D), { once: true });

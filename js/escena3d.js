@@ -30,7 +30,7 @@ const LANES = [1.25, 0.42, -0.42, -1.25]; // carril de cada equipo (de frente ha
 /* ---------------- Renderer, escena, cámara ---------------- */
 const canvas = document.getElementById('escena3d');
 const renderer = new THREE.WebGLRenderer({ canvas, antialias: true });
-renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
+let calidad = 1; // baja sola si el equipo no alcanza a dibujar a tiempo
 renderer.shadowMap.enabled = true;
 renderer.shadowMap.type = THREE.PCFSoftShadowMap;
 const scene = new THREE.Scene();
@@ -41,6 +41,9 @@ const mira = new THREE.Vector3(0, 0, 0); // a dónde mira la cámara (se anima)
 camera.position.set(0, 2, 47);
 
 function ajustar() {
+  // tope de píxeles: en un TV 4K no se dibuja a 4K completo
+  const tope = Math.sqrt((2560 * 1440) / (innerWidth * innerHeight));
+  renderer.setPixelRatio(Math.min(devicePixelRatio, 2, tope) * calidad);
   renderer.setSize(innerWidth, innerHeight, false);
   camera.aspect = innerWidth / innerHeight;
   camera.updateProjectionMatrix();
@@ -273,7 +276,7 @@ function ponerPj(eq, id) {
   return pj;
 }
 function pintarCarga(eq) {
-  const c = eq.obj.carga; c.clear();
+  const c = eq.obj.carga; c.traverse((o) => { if (o.isMesh) o.geometry.dispose(); }); c.clear();
   const n = Math.min(eq.regalos, 6);
   for (let k = 0; k < n; k++) {
     const rg = regalo(0.3, k + eq.id * 3);
@@ -497,8 +500,9 @@ function camTitulo(dur = 1.6) {
     gsap.to(mira, { x: -9.5, y: 0.5, z: 0, duration: dur, ease: 'power3.inOut' })
   ]);
 }
-function camGeneral(dur = 1.4) {
+function camGeneral(dur = 1.4, alInicio = false) {
   quietoTitulo(dur);
+  if (alInicio) { normalizarGiro(); girarA(0, dur); }
   return Promise.all([
     gsap.to(camera.position, { x: -3, y: 3, z: 44, duration: dur, ease: 'power3.inOut' }),
     gsap.to(mira, { x: -4.2, y: 0.5, z: 0, duration: dur, ease: 'power3.inOut' })
@@ -527,24 +531,21 @@ function camTurno(id, dur = 1.4) {
 async function transicion(id) {
   const eq = equipos.get(id); if (!eq) return;
   quietoTitulo(1);
-  // El camino va de la salida (0) a la meta (24): el planeta gira siempre por
-  // el camino, nunca por el "atajo" que cruza la salida (eso se veía como un
-  // giro hacia atrás y luego una vuelta entera hacia adelante).
-  normalizarGiro();
-  const destino = eq.pos * ANG; const z0 = mundo.rotation.z;
-  const dist = Math.abs(destino - z0);
-  const giro = Math.min(2.2, 0.5 + dist * 0.9);
+  normalizarGiro(); gsap.killTweensOf(camera.position); gsap.killTweensOf(mira);
+  // Un solo movimiento continuo: el planeta gira por el camino mientras la
+  // cámara sube (más, si el trineo está lejos) y vuelve a bajar.
+  const z0 = mundo.rotation.z; const z1 = eq.pos * ANG; const dist = Math.abs(z1 - z0);
+  const p0 = camera.position.clone(); const m0 = mira.clone();
+  const p1 = new THREE.Vector3(1.4, R + 6.6, 14 + eq.lane * 0.4); const m1 = new THREE.Vector3(1.4, R + 0.6, eq.lane * 0.5);
+  const alza = 1.6 + Math.min(1, dist / 3.5) * 9;
   ev('transicion');
-  const tl = gsap.timeline();
-  // 1) la cámara toma aire: sube y se aleja para ver el camino
-  tl.to(camera.position, { x: 0.6, y: R + 9.5, z: 21, duration: 0.9, ease: 'power2.inOut' }, 0)
-    .to(mira, { x: 0.4, y: R - 0.6, z: 0, duration: 0.9, ease: 'power2.inOut' }, 0)
-  // 2) el planeta gira hasta el trineo que sigue (más largo si está lejos)
-    .to(mundo.rotation, { z: destino, duration: giro, ease: 'power2.inOut' }, 0.45)
-  // 3) baja hasta el carril del equipo
-    .to(camera.position, { x: 1.4, y: R + 6.6, z: 14 + eq.lane * 0.4, duration: 1.1, ease: 'power3.inOut' }, 0.45 + giro * 0.7)
-    .to(mira, { x: 1.4, y: R + 0.6, z: eq.lane * 0.5, duration: 1.1, ease: 'power3.inOut' }, 0.45 + giro * 0.7);
-  await tl;
+  const e = { u: 0 };
+  await gsap.to(e, { u: 1, duration: 1.7 + Math.min(dist, 6) * 0.45, ease: 'sine.inOut', onUpdate: () => {
+    const lomo = Math.sin(e.u * Math.PI) ** 2;
+    mundo.rotation.z = z0 + (z1 - z0) * e.u;
+    camera.position.lerpVectors(p0, p1, e.u); camera.position.y += lomo * alza * 0.35; camera.position.z += lomo * alza;
+    mira.lerpVectors(m0, m1, e.u); mira.y -= lomo * alza * 0.2;
+  } });
   // el trineo saluda
   const t = eq.obj.g;
   gsap.fromTo(t.position, { y: R + 0.38 }, { y: R + 0.95, duration: 0.22, yoyo: true, repeat: 1, ease: 'power2.out' });
@@ -811,8 +812,19 @@ async function llegada(id, dur = 4.5) {
 
 /* ---------------- Bucle ---------------- */
 const reloj = new THREE.Clock();
+let sumaDt = 0; let cuadros = 0; let par = false;
+function cuidarFluidez(dt) { // promedio de ~1,5 s; ignora pestaña dormida
+  if (dt > 0.25) return;
+  sumaDt += dt; if (++cuadros < 90) return;
+  const medio = sumaDt / cuadros; sumaDt = 0; cuadros = 0;
+  if (medio > 0.024 && calidad > 0.5) { calidad *= 0.8; ajustar(); }
+}
 function frame() {
-  const dt = Math.min(reloj.getDelta(), 0.05); const t = reloj.elapsedTime;
+  // detrás de una pantalla de casilla basta la mitad de los cuadros
+  const tapada = document.body.classList.contains('capa-abierta');
+  if (tapada && (par = !par)) { requestAnimationFrame(frame); return; }
+  const crudo = reloj.getDelta(); if (!tapada) cuidarFluidez(crudo);
+  const dt = Math.min(crudo, 0.05); const t = reloj.elapsedTime;
   const { p, vel, n } = nieve;
   for (let i = 0; i < n; i++) { p[i * 3 + 1] -= vel[i] * dt; p[i * 3] += Math.sin(t * 0.6 + i) * dt * 0.15; if (p[i * 3 + 1] < -8) p[i * 3 + 1] = 32; }
   nieve.pts.geometry.attributes.position.needsUpdate = true;

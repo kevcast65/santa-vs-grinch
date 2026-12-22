@@ -35,7 +35,7 @@
 
   const red = Red.crearCliente(sala, {
     saludo: () => ({ t: 'hola', eq: trineo, cid }),
-    alEstado: (s) => { estadoRed = s; if (s !== 'conectado') render(true); else pintarBarra(); },
+    alEstado: (s) => { estadoRed = s; document.body.classList.toggle('sin-tv', !!vista && s !== 'conectado'); if (!vista) render(true); else pintarBarra(); },
     alMensaje: (m) => {
       if (m.t === 'vista') {
         ocupado = null;
@@ -43,7 +43,7 @@
         const antes = vista;
         vista = m.v;
         if (antes && antes.p !== 'dado' && vista.p === 'dado') anunciar();
-        if (rodando && vista.dado && vista.dado.eq === trineo && vista.dado.k >= rodando.desde - 1500) caerDado(vista.dado.n);
+        if (rodando && vista.dado && vista.dado.eq === trineo && vista.dado.k !== rodando.previo) caerDado(vista.dado.n);
         if (antes && antes.fase === 'juego' && vista.fase === 'juego' && typeof antes.regalos === 'number' && vista.regalos !== antes.regalos) {
           const d = vista.regalos - antes.regalos;
           flotaCel((d > 0 ? '+' : '−') + Math.abs(d), d > 0 ? '#ffc94a' : '#14d07a');
@@ -52,14 +52,27 @@
         }
         if (cambio) { enviado = false; total = m.v.restante || 0; vibrar(); }
         fin = m.v.restante != null ? Date.now() + m.v.restante : null;
+        reenviarPendiente();
         render();
       }
       if (m.t === 'ocupado') { ocupado = m.nombre; render(true); }
     }
   });
   const enviar = (msg) => red.enviar(msg);
-  const accion = (a, valor) => { enviado = true; enviar({ t: 'in', accion: a, valor }); };
-  function vibrar() { const p = vista && vista.p; if (['dado', 'responder', 'votar', 'cumplida', 'pulsador', 'rival', 'decidir'].includes(p) && navigator.vibrate) navigator.vibrate([60, 40, 60]); }
+  // Lo que se tocó con la conexión muerta no se pierde: si el TV sigue en la
+  // misma pantalla después de reconectar, se manda otra vez.
+  let pendiente = null;
+  const accion = (a, valor) => {
+    enviado = true; const msg = { t: 'in', accion: a, valor };
+    if (a !== 'luz' && a !== 'pulsar') { msg.clave = vista && vista.clave; pendiente = { msg, intento: red.intento }; }
+    if (enviar(msg)) red.verificar();
+  };
+  function reenviarPendiente() {
+    if (!pendiente) return;
+    if (vista.clave !== pendiente.msg.clave) { pendiente = null; return; }
+    if (red.intento !== pendiente.intento) { pendiente.intento = red.intento; enviar(pendiente.msg); }
+  }
+  function vibrar() { const p = vista && vista.p; if (['dado', 'listos', 'responder', 'votar', 'cumplida', 'pulsador', 'rival', 'decidir'].includes(p) && navigator.vibrate) navigator.vibrate([60, 40, 60]); }
 
   /* ---------- Piezas ---------- */
   const apilado = (l) => `<h1 class="apilado">${l.map((x) => `<span class="linea">${x}</span>`).join('')}</h1>`;
@@ -139,6 +152,9 @@
       case 'cerrado': return `<div class="estado-c">${apilado(['Partida', 'en curso'])}<p class="texto ceniza" style="margin-top:20px">Este trineo no se registró antes de empezar.</p></div>`;
       case 'fin': return `${figura(vista.personaje, vista.puesto === 1 ? 'fiesta' : 'quieto')}${apilado(vista.puesto === 1 ? ['¡Ganaron', 'la Nochebuena!'] : [`Puesto ${vista.puesto}`, `de ${vista.total}`])}<div class="stat" style="margin-top:20px"><span>REGALOS</span><b>${vista.regalos}</b></div><p class="texto ceniza" style="margin-top:20px">Gracias por jugar. Mira el TV.</p>`;
       case 'dado': return pantallaDado();
+      case 'listos': return `<div class="reto-rel"><p class="etiqueta">Antes de la ronda ${d.ronda}</p>${apilado(['¿Quién es el', 'más rápido?'])}
+        <p class="texto">Vienen <b>3 preguntas</b> para todos a la vez. El <b>primer equipo que acierte</b> gana +1 regalo en cada una.</p></div>
+        <div class="pila"><button class="boton primario" id="listos" ${enviado ? 'disabled' : ''}>¡Estamos listos!</button></div>`;
       case 'responder': return `<p class="etiqueta">Responder</p>${tiempo()}<p class="texto">${esc(d.texto)}</p>
         <div class="pila">${(d.opciones || []).map((o, i) => `<button class="boton opc" data-r="${i}" ${enviado ? 'disabled' : ''}><span class="l">${'ABCD'[i]}</span>${esc(o)}</button>`).join('')}</div>
         ${enviado ? '<p class="etiqueta" style="margin-top:16px">Respuesta enviada al TV</p>' : ''}`;
@@ -203,7 +219,7 @@
   const CARAS = { 1: [0, 0], 6: [0, 180], 2: [0, -90], 5: [0, 90], 3: [-90, 0], 4: [90, 0] };
   function lanzarDado() {
     const c = document.getElementById('cubo'); if (!c || rodando) return;
-    rodando = { desde: Date.now() };
+    rodando = { previo: vista.dado ? vista.dado.k : null };
     if (window.Sonido) Sonido.ef('dado');
     if (navigator.vibrate) navigator.vibrate(40);
     document.getElementById('dado-msg').innerHTML = 'Rodando…<small>MIREN EL TV</small>';
@@ -256,6 +272,7 @@
     // Juego
     on('#dado', 'click', (e) => { e.currentTarget.disabled = true; lanzarDado(); accion('dado'); });
     on('[data-r]', 'click', (e) => { accion('respuesta', +e.currentTarget.dataset.r); render(true); });
+    on('#listos', 'click', () => { accion('listos'); render(true); });
     on('#cumplida', 'click', () => { accion('cumplida'); render(true); });
     on('[data-v]', 'click', (e) => { accion('voto', e.currentTarget.dataset.v === '1'); });
     on('[data-luz]', 'pointerdown', (e) => { accion('luz', +e.currentTarget.dataset.luz); if (navigator.vibrate) navigator.vibrate(25); });
@@ -284,6 +301,9 @@
     }
     requestAnimationFrame(f);
   })();
+
+  Red.despierto();
+  const avisoRed = document.createElement('div'); avisoRed.className = 'aviso-red'; avisoRed.textContent = 'Reconectando con el TV…'; document.body.appendChild(avisoRed);
 
   // botón de volumen fijo (no se redibuja con las pantallas)
   if (window.Sonido) {
