@@ -7,13 +7,11 @@ import { grad, toon, brillo, malla, Y, regalo, ojos, PERSONAJES, NOMBRES_PJ, ORD
 const gsap = window.gsap;
 
 /* ---------------- Datos fijos ---------------- */
-const R = 10;                    // radio del planeta
-const N = 25;                    // salida + 24 casillas
+const R = 12.5;                  // radio del planeta
+const { tablero: TABLERO, saltos: SALTOS } = window.CONTENIDO;
+const N = TABLERO.length;        // salida + casillas
+const META = N - 1;
 const ANG = (Math.PI * 2) / N;
-const TABLERO = ['salida', 'pregunta', 'aguinaldo', 'trineo', 'penitencia', 'pregunta', 'grinch', 'reto', 'duelo',
-  'pregunta', 'aguinaldo', 'tobogan', 'reto', 'penitencia', 'grinch', 'trineo', 'aguinaldo',
-  'reto', 'duelo', 'pregunta', 'grinch', 'penitencia', 'tobogan', 'reto', 'meta'];
-const SALTOS = { 3: 9, 15: 19, 11: 4, 22: 13 };
 const TIPO = {
   salida: { c: '#f3f6ff', g: '⌂', t: '#22305a' },
   pregunta: { c: '#3d8bff', g: '?' },
@@ -22,7 +20,9 @@ const TIPO = {
   penitencia: { c: '#ff5d8f', g: '!' },
   grinch: { c: '#38b84a', g: '✋' },
   reto: { c: '#8c63ff', g: '◆' },
-  duelo: { c: '#ff3b3b', g: 'VS' },
+  gorros: { c: '#17a9bf', g: '👀' },
+  santa: { c: '#e5263c', g: '🎅' },
+  duelo: { c: '#ff7a1a', g: 'VS' },
   tobogan: { c: '#38b84a', g: '▼' },
   meta: { c: '#ffd23f', g: '★', t: '#5a3a00' }
 };
@@ -35,7 +35,7 @@ renderer.shadowMap.enabled = true;
 renderer.shadowMap.type = THREE.PCFSoftShadowMap;
 const scene = new THREE.Scene();
 scene.background = new THREE.Color('#000000');
-scene.fog = new THREE.Fog('#05070f', 40, 140);
+scene.fog = new THREE.Fog('#05070f', 52, 170);
 const camera = new THREE.PerspectiveCamera(38, 1, 0.1, 400);
 const mira = new THREE.Vector3(0, 0, 0); // a dónde mira la cámara (se anima)
 camera.position.set(0, 2, 47);
@@ -53,7 +53,7 @@ addEventListener('resize', ajustar); ajustar();
 /* Luz de noche: luna fría + farol cálido + contraluz */
 const hemi = new THREE.HemisphereLight('#a9c8ff', '#2b1d52', 0.9); scene.add(hemi);
 const sol = new THREE.DirectionalLight('#ffe9c7', 2.1);
-sol.position.set(7, 26, 16); sol.castShadow = true;
+sol.position.set(7, R + 16, 16); sol.castShadow = true;
 sol.shadow.mapSize.set(2048, 2048);
 Object.assign(sol.shadow.camera, { left: -9, right: 9, top: 9, bottom: -9, near: 1, far: 50 });
 sol.shadow.bias = -0.0008;
@@ -96,7 +96,7 @@ function radioEn(n) { const z = Math.abs(n.z * R); return R + bulto(n) * 0.45 * 
   cinta.rotation.x = Math.PI / 2; planeta.add(cinta);
   const rayas = document.createElement('canvas'); rayas.width = 512; rayas.height = 8;
   const cx = rayas.getContext('2d'); for (let i = 0; i < 64; i++) { cx.fillStyle = i % 2 ? '#ffffff' : '#e23a43'; cx.fillRect(i * 8, 0, 8, 8); }
-  const tex = new THREE.CanvasTexture(rayas); tex.colorSpace = THREE.SRGBColorSpace; tex.wrapS = THREE.RepeatWrapping; tex.repeat.set(6, 1);
+  const tex = new THREE.CanvasTexture(rayas); tex.colorSpace = THREE.SRGBColorSpace; tex.wrapS = THREE.RepeatWrapping; tex.repeat.set(8, 1);
   for (const z of [-1.95, 1.95]) {
     const baranda = malla(new THREE.TorusGeometry(R + 0.22, 0.09, 10, 260), toon('#ffffff', { map: tex }));
     baranda.position.z = z; planeta.add(baranda);
@@ -110,7 +110,7 @@ function texturaCasilla(i, tipo) {
   x.fillStyle = t.c; x.beginPath(); x.roundRect(8, 8, 240, 240, 46); x.fill();
   x.fillStyle = 'rgba(255,255,255,.22)'; x.beginPath(); x.roundRect(22, 22, 212, 90, 36); x.fill();
   x.fillStyle = t.t || '#ffffff'; x.textAlign = 'center'; x.textBaseline = 'middle';
-  x.font = `${t.g.length > 1 && t.g !== '✋' ? 92 : 150}px "Changa One", system-ui`;
+  x.font = `${t.g === 'VS' ? 92 : /[👀🎅]/u.test(t.g) ? 122 : 150}px "Changa One", system-ui`;
   x.fillText(t.g, 128, 136);
   x.font = '44px "Changa One"'; x.fillStyle = t.t ? 'rgba(90,58,0,.75)' : 'rgba(255,255,255,.8)';
   x.textAlign = 'right'; x.fillText(String(i).padStart(2, '0'), 230, 222);
@@ -128,7 +128,7 @@ function construirCasillas() {
   TABLERO.forEach((tipo, i) => {
     const piv = new THREE.Object3D(); piv.rotation.z = -i * ANG; piv.userData.vivo = true; planeta.add(piv);
     const especial = tipo === 'salida' || tipo === 'meta';
-    const base = malla(losa(2.05, especial ? 3.5 : 3.3, 0.28, 0.35), toon(new THREE.Color(TIPO[tipo].c).multiplyScalar(0.62)));
+    const base = malla(losa(1.98, especial ? 3.5 : 3.3, 0.28, 0.35), toon(new THREE.Color(TIPO[tipo].c).multiplyScalar(0.62)));
     base.position.y = R + 0.04; piv.add(base);
     const top = malla(new THREE.PlaneGeometry(1.75, 1.75), toon('#ffffff', { map: texturaCasilla(i, tipo), transparent: true }), false);
     top.rotation.x = -Math.PI / 2; top.position.set(0, R + 0.4, 0); piv.add(top);
@@ -191,8 +191,8 @@ let metaArbol = null;
 function poblar() {
   let semilla = 7; const azar = () => { semilla = (semilla * 16807) % 2147483647; return semilla / 2147483647; };
   const paredes = ['#f4e2c8', '#cfe6f5', '#f7d0cf', '#e7dcff', '#fff1c7'];
-  const hitos = [enAngulo(0, -3.9).normalize(), enAngulo(24, -3.9).normalize()]; // el taller y el gran árbol necesitan aire
-  for (let k = 0; k < 230; k++) {
+  const hitos = [enAngulo(0, -3.9).normalize(), enAngulo(META, -3.9).normalize()]; // el taller y el gran árbol necesitan aire
+  for (let k = 0; k < 340; k++) {
     const n = new THREE.Vector3(azar() * 2 - 1, azar() * 2 - 1, azar() * 2 - 1); if (n.lengthSq() < 0.01) continue; n.normalize();
     const z = n.z * R;
     if (Math.abs(z) < 3.2) continue;                // deja libre el camino
@@ -206,10 +206,10 @@ function poblar() {
   }
   // Hitos: el taller de Santa en la salida y el gran árbol en la meta (detrás del camino)
   const taller = casita('#f7d0cf', 1.9, true); const nT = enAngulo(0, -3.9).normalize(); sobreSuperficie(taller, nT); taller.rotation.set(0, 0, 0); taller.quaternion.setFromUnitVectors(Y, nT);
-  const grande = arbol(1.9, true); const nA = enAngulo(24, -3.9).normalize(); sobreSuperficie(grande, nA);
+  const grande = arbol(1.9, true); const nA = enAngulo(META, -3.9).normalize(); sobreSuperficie(grande, nA);
   grande.userData.vivo = true; metaArbol = grande; // no se hornea: se ilumina en la llegada
   // Regalitos al borde de las casillas de aguinaldo
-  TABLERO.forEach((t, i) => { if (t === 'aguinaldo') { const rg = regalo(0.42, i); const p = enAngulo(i, -1.4, 0.55); rg.position.copy(p); rg.quaternion.setFromUnitVectors(Y, p.clone().normalize()); planeta.add(rg); } });
+  TABLERO.forEach((t, i) => { if (t === 'aguinaldo' || t === 'santa') { const rg = regalo(0.42, i); const p = enAngulo(i, -1.4, 0.55); rg.position.copy(p); rg.quaternion.setFromUnitVectors(Y, p.clone().normalize()); planeta.add(rg); } });
 }
 
 /* Hornear: une toda la utilería quieta en pocas mallas (una por color) para que el TV no sufra */
@@ -277,7 +277,7 @@ function ponerPj(eq, id) {
 }
 function pintarCarga(eq) {
   const c = eq.obj.carga; c.traverse((o) => { if (o.isMesh) o.geometry.dispose(); }); c.clear();
-  const n = Math.min(eq.regalos, 6);
+  const n = Math.min(eq.regalos, 8);
   for (let k = 0; k < n; k++) {
     const rg = regalo(0.3, k + eq.id * 3);
     const col = k % 2; const fila = Math.floor(k / 2);
@@ -496,16 +496,16 @@ function camTitulo(dur = 1.6) {
   if (!giroTitulo) giroTitulo = gsap.to(planeta.rotation, { y: '+=' + Math.PI * 2, duration: 70, repeat: -1, ease: 'none' });
   // el planeta queda a la derecha; el título vive a la izquierda
   return Promise.all([
-    gsap.to(camera.position, { x: -8.5, y: 3, z: 40, duration: dur, ease: 'power3.inOut' }),
-    gsap.to(mira, { x: -9.5, y: 0.5, z: 0, duration: dur, ease: 'power3.inOut' })
+    gsap.to(camera.position, { x: -10.6, y: 3.7, z: 50, duration: dur, ease: 'power3.inOut' }),
+    gsap.to(mira, { x: -11.9, y: 0.6, z: 0, duration: dur, ease: 'power3.inOut' })
   ]);
 }
 function camGeneral(dur = 1.4, alInicio = false) {
   quietoTitulo(dur);
   if (alInicio) { normalizarGiro(); girarA(0, dur); }
   return Promise.all([
-    gsap.to(camera.position, { x: -3, y: 3, z: 44, duration: dur, ease: 'power3.inOut' }),
-    gsap.to(mira, { x: -4.2, y: 0.5, z: 0, duration: dur, ease: 'power3.inOut' })
+    gsap.to(camera.position, { x: -3.7, y: 3.7, z: 55, duration: dur, ease: 'power3.inOut' }),
+    gsap.to(mira, { x: -5.2, y: 0.6, z: 0, duration: dur, ease: 'power3.inOut' })
   ]);
 }
 // deja el giro del mundo entre la salida y la meta (sin vueltas enteras de más)
@@ -674,6 +674,32 @@ async function grinchRoba(id, n = 1, { alRobar } = {}) {
   await vistaDe(eq, 1.1);
 }
 
+/* --- entrega: caen exactamente los regalos ganados, uno tras otro --- */
+function entregar(eq, desde, n, alEntregar) {
+  return new Promise((listo) => {
+    let entregados = 0;
+    for (let k = 0; k < n; k++) {
+      const rg = regalo(0.3, eq.regalos + k + eq.id); rg.scale.setScalar(0.01);
+      rg.position.copy(desde); scene.add(rg);
+      const destino = v3(); eq.obj.carga.getWorldPosition(destino);
+      destino.y += 0.35 + Math.min(eq.regalos + k, 6) * 0.1;
+      const ret = k * 0.38; const d = 1.15;
+      gsap.to(rg.scale, { x: 2, y: 2, z: 2, duration: 0.25, delay: ret, ease: 'back.out(2)' });
+      gsap.to(rg.position, { x: destino.x, z: destino.z, duration: d, delay: ret, ease: 'none' });
+      gsap.to(rg.position, { y: destino.y, duration: d, delay: ret, ease: 'bounce.out' });
+      gsap.to(rg.rotation, { x: Math.random() * 4, y: Math.random() * 6, duration: d, delay: ret, ease: 'power2.out' });
+      gsap.to(rg.scale, { x: 0.62, y: 0.62, z: 0.62, duration: 0.3, delay: ret + d - 0.3, ease: 'power2.in' });
+      gsap.delayedCall(ret + d, () => {
+        rg.removeFromParent(); rg.traverse((o) => { if (o.isMesh) o.geometry.dispose(); });
+        eq.regalos++; pintarCarga(eq); ev('regalo-cae', k);
+        gsap.fromTo(eq.obj.g.scale, { y: 0.62 * 0.8 }, { y: 0.62, duration: 0.4, ease: 'elastic.out(1.2, 0.4)' });
+        if (alEntregar) alEntregar(k);
+        if (++entregados === n) { celebrar(eq.id); listo(); }
+      });
+    }
+  });
+}
+
 /* --- momento: Santa pasa volando y deja regalos --- */
 async function santaRegala(id, n = 2, { alEntregar } = {}) {
   const eq = equipos.get(id); if (!eq) return;
@@ -689,27 +715,8 @@ async function santaRegala(id, n = 2, { alEntregar } = {}) {
   gsap.to(luzSanta, { intensity: 9, duration: 0.6 });
   const estado = { u: 0 }; let ultima = 0; let solto = false;
   const p = v3(); const tg = v3();
-  let entregados = 0; let listo; const todos = new Promise((r) => { listo = r; });
-  const soltar = () => {
-    solto = true;
-    const desde = sg.position.clone();
-    for (let k = 0; k < n; k++) {
-      const rg = regalo(0.3, eq.regalos + k + eq.id); rg.scale.setScalar(0.62);
-      rg.position.copy(desde); scene.add(rg);
-      const destino = v3(); eq.obj.carga.getWorldPosition(destino);
-      destino.x += (k - (n - 1) / 2) * 0.35; destino.y += 0.25 + k * 0.2;
-      const d = 1.0 + k * 0.18;
-      gsap.to(rg.position, { x: destino.x, z: destino.z, duration: d, ease: 'none' });
-      gsap.to(rg.position, { y: destino.y, duration: d, ease: 'bounce.out' });
-      gsap.to(rg.rotation, { x: Math.random() * 4, y: Math.random() * 6, duration: d, ease: 'power2.out' });
-      gsap.delayedCall(d, () => {
-        rg.removeFromParent(); eq.regalos++; pintarCarga(eq); ev('regalo-cae', k);
-        gsap.fromTo(eq.obj.g.scale, { y: 0.62 * 0.8 }, { y: 0.62, duration: 0.4, ease: 'elastic.out(1.2, 0.4)' });
-        if (alEntregar) alEntregar(k);
-        if (++entregados === n) { celebrar(id); listo(); }
-      });
-    }
-  };
+  let todos;
+  const soltar = () => { solto = true; todos = entregar(eq, sg.position.clone(), n, alEntregar); };
   await gsap.to(estado, {
     u: 1, duration: 4.2, ease: 'sine.inOut',
     onUpdate: () => {
@@ -727,56 +734,34 @@ async function santaRegala(id, n = 2, { alEntregar } = {}) {
   await vistaDe(eq, 1.1);
 }
 
-/* --- versión corta: Santa cruza rápido por arriba y caen los regalos ---
-   Para cada vez que un equipo gana regalos (pregunta, reto, bonos), sin mover
-   la cámara: dura poco más de un segundo y medio. */
-async function santaRapido(id, n = 1) {
+/* --- versión corta: la cámara se acerca, Santa cruza por arriba y caen los
+   regalos. Para cada vez que un equipo gana (pregunta, reto, bonos…): ~3 s. */
+async function santaRapido(id, n = 1, { alEntregar } = {}) {
   const eq = equipos.get(id); if (!eq || n <= 0) return;
   const pT = v3(); eq.obj.g.getWorldPosition(pT);
-  // de izquierda a derecha de la cámara, por encima del trineo
-  const frente = new THREE.Vector3().subVectors(mira, camera.position).normalize();
-  const lado = frente.clone().cross(Y).normalize();
-  const arriba = Y.clone();
-  const a = pT.clone().add(lado.clone().multiplyScalar(-11)).add(arriba.clone().multiplyScalar(4.8)).add(frente.clone().multiplyScalar(1.5));
-  const m = pT.clone().add(arriba.clone().multiplyScalar(3.6));
-  const b = pT.clone().add(lado.clone().multiplyScalar(11)).add(arriba.clone().multiplyScalar(5.4)).add(frente.clone().multiplyScalar(2));
-  const ruta = new THREE.CatmullRomCurve3([a, m, b]);
-  const sg = santa.g; const escala = sg.scale.x; sg.scale.setScalar(escala * 0.7); sg.visible = true; ev('santa-rapido');
-  gsap.to(luzSanta, { intensity: 6, duration: 0.3 });
-  const estado = { u: 0 }; let ultima = 0; let solto = false; const p = v3(); const tg = v3();
-  let listo; const todos = new Promise((r) => { listo = r; }); let entregados = 0;
-  const soltar = () => {
-    solto = true; const desde = sg.position.clone();
-    for (let k = 0; k < n; k++) {
-      const rg = regalo(0.3, eq.regalos + k + eq.id); rg.scale.setScalar(0.62);
-      rg.position.copy(desde); scene.add(rg);
-      const destino = v3(); eq.obj.carga.getWorldPosition(destino);
-      destino.x += (k - (n - 1) / 2) * 0.3; destino.y += 0.25 + k * 0.15;
-      const d = 0.75 + k * 0.12;
-      gsap.to(rg.position, { x: destino.x, z: destino.z, duration: d, ease: 'none' });
-      gsap.to(rg.position, { y: destino.y, duration: d, ease: 'bounce.out' });
-      gsap.to(rg.rotation, { x: Math.random() * 4, y: Math.random() * 6, duration: d });
-      gsap.delayedCall(d, () => {
-        rg.removeFromParent(); eq.regalos++; pintarCarga(eq); ev('regalo-cae', k);
-        gsap.fromTo(eq.obj.g.scale, { y: 0.62 * 0.8 }, { y: 0.62, duration: 0.4, ease: 'elastic.out(1.2, 0.4)' });
-        if (++entregados === n) listo();
-      });
-    }
-  };
+  gsap.to(camera.position, { x: pT.x + 1.6, y: pT.y + 3.6, z: pT.z + 11, duration: 0.8, ease: 'power2.inOut' });
+  gsap.to(mira, { x: pT.x + 0.9, y: pT.y + 1.7, z: pT.z, duration: 0.8, ease: 'power2.inOut' });
+  const ruta = new THREE.CatmullRomCurve3([
+    new THREE.Vector3(pT.x - 11, pT.y + 4, pT.z - 3), new THREE.Vector3(pT.x - 0.4, pT.y + 3.3, pT.z - 0.8),
+    new THREE.Vector3(pT.x + 12, pT.y + 4.8, pT.z - 4)
+  ]);
+  const sg = santa.g; const escala = sg.scale.x; sg.scale.setScalar(escala * 0.8); sg.position.copy(ruta.getPointAt(0)); sg.visible = true; ev('santa-rapido');
+  gsap.to(luzSanta, { intensity: 7, duration: 0.4 });
+  const estado = { u: 0 }; let ultima = 0; let todos = null; const p = v3(); const tg = v3();
   await gsap.to(estado, {
-    u: 1, duration: 1.5, ease: 'sine.inOut',
+    u: 1, duration: 2.3, delay: 0.25, ease: 'sine.inOut',
     onUpdate: () => {
       ruta.getPointAt(estado.u, p); ruta.getPointAt(Math.min(estado.u + 0.01, 1), tg);
-      sg.position.copy(p); sg.lookAt(tg); sg.rotateY(-Math.PI / 2);
+      sg.position.copy(p); if (estado.u < 0.99) { sg.lookAt(tg); sg.rotateY(-Math.PI / 2); }
       luzSanta.position.copy(p).add(new THREE.Vector3(0, 1, 1));
-      if (estado.u - ultima > 0.012) { ultima = estado.u; soltarChispa(p.clone().add(tg.clone().sub(p).normalize().multiplyScalar(-1))); }
-      if (!solto && estado.u > 0.42) soltar();
+      if (estado.u - ultima > 0.01) { ultima = estado.u; soltarChispa(p.clone().add(tg.clone().sub(p).normalize().multiplyScalar(-1))); }
+      if (!todos && estado.u > 0.42) todos = entregar(eq, sg.position.clone(), n, alEntregar);
     }
   });
   sg.visible = false; sg.scale.setScalar(escala);
   gsap.to(luzSanta, { intensity: 0, duration: 0.3 });
-  await todos;
-  celebrar(id);
+  await todos; await espera(0.4);
+  await vistaDe(eq, 0.7);
 }
 
 /* --- momento: llegada a la meta (el árbol se enciende, confeti) --- */
@@ -837,7 +822,7 @@ function frame() {
 /* ---------------- Arranque ---------------- */
 await document.fonts.load('100px "Changa One"').catch(() => {});
 construirCasillas(); poblar(); arcos(); hornear(planeta);
-camera.position.set(-8.5, 3, 40); mira.set(-9.5, 0.5, 0);
+camera.position.set(-10.6, 3.7, 50); mira.set(-11.9, 0.6, 0);
 frame();
 window.Escena3D = { eventos: (f) => { oyente = f; }, transicion, retrato, ponerEquipos, actualizarEquipo, camTitulo, camGeneral, camTurno, mover, saltar, regalos, celebrar, dado: tirarDado, grinchRoba, santaRegala, santaRapido, llegada, destello, _: { THREE, scene, camera, mira, equipos } };
 dispatchEvent(new Event('escena3d'));

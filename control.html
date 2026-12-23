@@ -58,6 +58,10 @@
     .grande-btn .d { font-size:90px; line-height:1; margin-bottom:10px; }
     .bombillos { display:grid; grid-template-columns:1fr 1fr; gap:18px; margin-top:26px; justify-items:center; }
     .bom { width:min(38vw,150px); height:min(38vw,150px); border-radius:50%; border:none; background:var(--c); opacity:.85; }
+    .gorros-c { display:grid; grid-template-columns:repeat(4,1fr); gap:8px; margin-top:26px; }
+    .gorros-c button { background:rgba(255,255,255,.08); border:none; border-radius:18px; padding:16px 6px 12px; color:#fff; }
+    .gorros-c button:active { background:rgba(255,201,74,.35); } .gorros-c button:disabled { opacity:.5; }
+    .gorros-c svg { width:100%; display:block; } .gorros-c b { display:block; margin-top:8px; font-family:var(--display); font-weight:400; font-size:34px; color:var(--dorado); }
     .bom:active { opacity:1; box-shadow:0 0 40px var(--c); }
     .estado-c { text-align:center; margin-top:60px; }
     .figura { position:relative; width:220px; height:200px; margin:10px auto; }
@@ -174,10 +178,10 @@
   <script type="importmap">{ "imports": { "three": "https://unpkg.com/three@0.170.0/build/three.module.js", "three/addons/": "https://unpkg.com/three@0.170.0/examples/jsm/" } }</script>
   <script src="vendor/gsap.min.js"></script>
   <script src="https://unpkg.com/peerjs@1.5.4/dist/peerjs.min.js"></script>
-  <script src="contenido.js?v=2"></script>
+  <script src="contenido.js?v=3"></script>
   <script src="js/red.js?v=2"></script>
   <script src="js/sonido.js?v=4"></script>
-  <script src="js/control.js?v=9"></script>
+  <script src="js/control.js?v=10"></script>
   <script type="module" src="js/control3d.js?v=3"></script>
 </body>
 </html>

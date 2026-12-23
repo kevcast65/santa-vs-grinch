@@ -24,22 +24,20 @@
     { id: 3, color: '#ff8a3d', forma: '▲', archivo: 'mandarina' },
     { id: 4, color: '#ffffff', forma: '■', archivo: 'nieve' }
   ];
-  const TABLERO = ['salida', 'pregunta', 'aguinaldo', 'trineo', 'penitencia', 'pregunta', 'grinch', 'reto', 'duelo',
-    'pregunta', 'aguinaldo', 'tobogan', 'reto', 'penitencia', 'grinch', 'trineo', 'aguinaldo',
-    'reto', 'duelo', 'pregunta', 'grinch', 'penitencia', 'tobogan', 'reto', 'meta'];
-  const SALTOS = { 3: 9, 15: 19, 11: 4, 22: 13 };
-  const META = 24;
-  const PASO = 360 / TABLERO.length; // 14,4° por posición
-  const RONDAS_MAX = 8;
+  const { tablero: TABLERO, saltos: SALTOS, rondas: RONDAS_MAX } = window.CONTENIDO;
+  const META = TABLERO.length - 1;
+  const PASO = 360 / TABLERO.length;
   const BONO_LLEGADA = [5, 3, 1];
   const CENTRO = 700;
   const R_PLANETA = 420; // radio del disco en coordenadas del mundo
   const R_CAMINO = 384;  // radio del anillo de casillas
   const R_FICHA = 392;
-  const NOMBRE = { salida: 'Salida', pregunta: 'Pregunta', aguinaldo: 'Aguinaldo', trineo: 'Trineo exprés', penitencia: 'Penitencia', grinch: 'Grinch', reto: 'Reto escape', duelo: 'Duelo', tobogan: 'Tobogán del Grinch', meta: 'Meta' };
+  const NOMBRE = { salida: 'Salida', pregunta: 'Pregunta', aguinaldo: 'Aguinaldo', trineo: 'Trineo exprés', penitencia: 'Penitencia', grinch: 'Grinch', reto: 'Sigue las luces', gorros: 'Gorros locos', santa: 'Parada de Santa', duelo: 'Duelo', tobogan: 'Tobogán del Grinch', meta: 'Meta' };
   const LUCES = ['#ff2e4d', '#14d07a', '#ffc94a', '#ffffff'];
 
   const ICONOS = {
+    santa: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><rect x="4" y="10" width="16" height="11" rx="1"/><path d="M3 7h18v3H3zM12 7v14M12 7c-5 0-5-5-2-4 1 .3 2 2 2 4zM12 7c5 0 5-5 2-4-1 .3-2 2-2 4z"/></svg>',
+    gorros: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><path d="M5 17C6 9 11 4 18 7l1 4-3-1 2 7"/><rect x="3" y="17" width="17" height="4" rx="2"/></svg>',
     pregunta: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M9 9a3 3 0 1 1 4.2 2.8c-.8.4-1.2 1-1.2 1.9V15"/><circle cx="12" cy="18.5" r=".6" fill="currentColor"/></svg>',
     penitencia: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><path d="M4 5c5-2 11-2 16 0v6c0 5-3.6 8-8 9-4.4-1-8-4-8-9z"/><path d="M8 10h2M14 10h2M9 15c2 1.5 4 1.5 6 0"/></svg>',
     reto: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/><path d="M12 15v2"/></svg>',
@@ -63,7 +61,7 @@
   }
 
   /* ---------------- Estado ---------------- */
-  const CLAVE = 'sg24-partida';
+  const CLAVE = 'sg24-partida-32'; // cambia con el tablero: una partida vieja no cabe en el nuevo
   let E = null;       // estado vivo
   let SNAP = null;    // copia al empezar el turno actual
   let host = null;    // conexión PeerJS
@@ -515,7 +513,7 @@
   function avisoRonda() {
     if (!E || E.fase !== 'juego') return '';
     if (E.terminaRonda) return 'ÚLTIMA RONDA · termina cuando todos jueguen';
-    if (E.ronda >= RONDAS_MAX) return 'ÚLTIMA RONDA · ronda 8 de 8';
+    if (E.ronda >= RONDAS_MAX) return 'ÚLTIMA RONDA · ronda ' + RONDAS_MAX + ' de ' + RONDAS_MAX;
     if (E.ronda % 3 === 0) return '⚡ AL CERRAR ESTA RONDA: RONDA RELÁMPAGO';
     return '';
   }
@@ -525,7 +523,7 @@
     const filas = registrados().slice().sort((a, b) => b.regalos - a.regalos || b.pos - a.pos).map((q) =>
       `<div class="fila ${q.id === turnoId ? 'turno' : ''}" style="--c:${q.color}"><span class="forma">${q.forma}</span><span class="nom">${esc(q.nombre)}<span class="cas">${q.pos === META ? 'EN LA META' : 'CASILLA ' + String(q.pos).padStart(2, '0')}${q.bot ? ' · MÁQUINA' : sinCelular(q) ? ' · <b class="sin-cel">SIN CELULAR</b>' : ''}</span></span><span class="reg" data-eq="${q.id}">${q.regalos}</span></div>`).join('');
     const aviso = avisoRonda();
-    $('#marcador').innerHTML = `<p class="etiqueta">Marcador · ronda ${E.ronda} de ${RONDAS_MAX}</p>${aviso ? `<p class="aviso-ronda ${E.terminaRonda || E.ronda >= RONDAS_MAX ? 'ultima' : ''}">${aviso}</p>` : ''}${filas}<div class="saco"><span class="etiqueta">Saco del Grinch</span><span class="num">${E.saco}</span></div>`;
+    $('#marcador').innerHTML = `<p class="etiqueta">Marcador · ronda ${E.ronda}/${RONDAS_MAX}</p>${aviso ? `<p class="aviso-ronda ${E.terminaRonda || E.ronda >= RONDAS_MAX ? 'ultima' : ''}">${aviso}</p>` : ''}${filas}<div class="saco"><span class="etiqueta">Saco del Grinch</span><span class="num">${E.saco}</span></div>`;
     pintarProgreso();
   }
   const sinCelular = (q) => !!(host && q.cid && !conexionesDe(q.id).length);
@@ -567,15 +565,16 @@
     el.style.left = '860px'; el.style.top = '420px'; $('#escenario').appendChild(el);
     return gsap.fromTo(el, { y: 40, opacity: 0, scale: 0.8 }, { y: -80, opacity: 1, scale: 1, duration: 0.7, ease: 'back.out(2)', onComplete: () => gsap.to(el, { opacity: 0, y: -160, duration: 0.6, delay: 0.7, onComplete: () => el.remove() }) });
   }
-  // Ganar regalos: en 3D, Santa cruza rápido por arriba y los deja caer en la
-  // carga (versión corta del momento de Santa de las casillas de aguinaldo).
-  async function ganar(q, n, { rapido = true } = {}) {
-    q.regalos += n; flotar(`+${n}`);
-    if (S3 && rapido && S3.santaRapido) {
-      await S3.santaRapido(q.id, n); S3.regalos(q.id, q.regalos);
-      renderMarcador(); latido(`#marcador .reg[data-eq="${q.id}"]`); await pausa(350); return;
+  // Ganar regalos: en 3D, Santa cruza por arriba y los deja caer en la carga
+  // (versión corta del momento de las casillas de Santa).
+  async function ganar(q, n) {
+    if (S3) {
+      const total = q.regalos + n;
+      gsap.to('#dado-zona', { opacity: 0, duration: 0.3 });
+      await S3.santaRapido(q.id, n, { alEntregar: (k) => { if (!k) flotar(`+${n}`); q.regalos++; renderMarcador(); latido(`#marcador .reg[data-eq="${q.id}"]`); } });
+      q.regalos = total; S3.regalos(q.id, total); renderMarcador(); sync(); return;
     }
-    if (S3) { S3.regalos(q.id, q.regalos); S3.celebrar(q.id); }
+    q.regalos += n; flotar(`+${n}`);
     await pausa(500); renderMarcador();
     gsap.fromTo(`#marcador .reg[data-eq="${q.id}"]`, { scale: 1.5 }, { scale: 1, duration: 0.6, ease: 'back.out(3)' });
     await pausa(900);
@@ -694,9 +693,13 @@
         if (ok) await ganar(q, 2); else await perderTurno(q, desde);
         break;
       }
+      case 'santa': await regaloSanta(q, [1, 1, 2, 2, 2, 3][rnd(6)]); break;
+      case 'gorros':
       case 'reto': {
         q.st.retosJ++;
-        const ok = await flujoLuces(q, 6, 60, 'Reto escape', '+3 REGALOS Y +2 CASILLAS', 'SI FALLAN, EL GRINCH ROBA 1');
+        const ok = tipo === 'gorros'
+          ? await flujoGorros(q, 3, 'Gorros locos', '+3 REGALOS Y +2 CASILLAS', 'SI FALLAN, EL GRINCH ROBA 1')
+          : await flujoLuces(q, 6, 60, 'Sigue las luces', '+3 REGALOS Y +2 CASILLAS', 'SI FALLAN, EL GRINCH ROBA 1');
         if (ok) { q.st.retos++; await ganar(q, 3); await moverPasos(q, Math.min(META, q.pos + 2)); if (q.pos === META) await llegarMeta(q); }
         else await robar(q, 1);
         break;
@@ -711,7 +714,9 @@
         break;
       }
       case 'tobogan': {
-        const ok = await flujoLuces(q, 4, 30, 'Tobogán del Grinch', 'SI LO SUPERAN, SE SALVAN', `SI FALLAN, BAJAN A LA CASILLA ${SALTOS[q.pos]}`);
+        const baja = `SI FALLAN, BAJAN A LA CASILLA ${SALTOS[q.pos]}`;
+        const ok = rnd(2) ? await flujoLuces(q, 4, 30, 'Tobogán del Grinch', 'SI LO SUPERAN, SE SALVAN', baja)
+          : await flujoGorros(q, 2, 'Tobogán del Grinch', 'SI LO SUPERAN, SE SALVAN', baja);
         if (!ok) await saltar(q, SALTOS[q.pos]);
         break;
       }
@@ -870,6 +875,57 @@
       await pausa(700);
     }
   }
+  /* ----- Gorros locos: el regalo se esconde bajo un gorro y se revuelven ----- */
+  const GORRO = '<svg viewBox="0 0 200 190"><path d="M28 150C34 70 86 14 150 30c22 6 34 26 32 48l-22-8c10 24 14 52 14 80z" fill="#e5263c"/><path d="M60 146c4-46 30-84 66-96-46 2-84 44-86 96z" fill="#fff" opacity=".16"/><circle cx="176" cy="88" r="19" fill="#fff"/><rect x="12" y="142" width="176" height="42" rx="21" fill="#fff"/></svg>';
+  async function flujoGorros(q, niveles, etq, premio, riesgo) {
+    const PASO_G = 330; const DIF = [{ n: 4, s: 0.62 }, { n: 6, s: 0.46 }, { n: 8, s: 0.34 }];
+    abrirCapa(`${cabCapa(etq.toUpperCase(), q)}<div class="contenido">${apilado(['Gorros locos'])}<p class="cuerpo ceniza" id="g-guia">Miren dónde queda el regalo</p><div class="gorros"><div class="g-regalo">🎁</div>${[0, 1, 2, 3].map((i) => `<div class="gorro" data-i="${i}">${GORRO}</div>`).join('')}${[0, 1, 2, 3].map((i) => `<b class="g-num" style="left:${i * PASO_G}px">${i + 1}</b>`).join('')}</div><div class="puntos">${Array.from({ length: niveles }, () => '<i></i>').join('')}</div></div><div class="pie"><span class="etiqueta dorado">${premio}</span><span class="etiqueta">${riesgo}</span></div>`);
+    const els = $$('#capa .gorro'); const lugar = [0, 1, 2, 3]; // lugar[gorro] = puesto
+    const regalo = $('#capa .g-regalo'); const guia = $('#g-guia'); const reloj = $('#capa .reloj');
+    els.forEach((el, i) => gsap.set(el, { x: i * PASO_G }));
+    const mostrar = async (g, ms) => { // levanta el gorro g y deja ver qué hay debajo
+      await gsap.to(els[g], { y: -170, rotation: -12, duration: 0.35, ease: 'back.out(1.6)' }); await pausa(ms);
+      await gsap.to(els[g], { y: 0, rotation: 0, duration: 0.3, ease: 'power2.in' });
+    };
+    await pausa(900);
+    for (let nivel = 0; nivel < niveles; nivel++) {
+      E.texto = 'Miren los gorros en el TV'; espera = null; sync();
+      conexionesDe(q.id).forEach((c) => c.send({ t: 'vista', v: { ...vistaPara(q.id), p: 'gorros', datos: { fase: 'mirar' } } }));
+      guia.textContent = 'Miren dónde queda el regalo'; reloj.textContent = '–'; $('#capa .gorros').classList.remove('elegir');
+      const premiado = rnd(4);
+      gsap.set(regalo, { x: lugar[premiado] * PASO_G, opacity: 1 }); SND('estrella');
+      await mostrar(premiado, 900); gsap.set(regalo, { opacity: 0 });
+      let antes = '';
+      for (let k = 0; k < DIF[nivel].n; k++) {
+        let a, b; do { a = rnd(4); b = rnd(4); } while (a === b || [a, b].sort().join() === antes);
+        // que el gorro del regalo se mueva al menos una de cada dos veces
+        if (k % 2 === 0 && a !== premiado && b !== premiado) a = premiado;
+        antes = [a, b].sort().join();
+        [lugar[a], lugar[b]] = [lugar[b], lugar[a]]; SND('tic');
+        const s = DIF[nivel].s;
+        gsap.to(els[a], { y: -80, duration: s / 2, yoyo: true, repeat: 1, ease: 'sine.out' });
+        gsap.to(els[b], { y: 80, duration: s / 2, yoyo: true, repeat: 1, ease: 'sine.out' });
+        gsap.to(els[a], { x: lugar[a] * PASO_G, duration: s, ease: 'sine.inOut' });
+        await gsap.to(els[b], { x: lugar[b] * PASO_G, duration: s, ease: 'sine.inOut' });
+        await pausa(60);
+      }
+      els.forEach((el) => gsap.set(el, { y: 0 }));
+      guia.innerHTML = '<span class="dorado">¿Dónde está el regalo?</span> Elijan en el celular'; $('#capa .gorros').classList.add('elegir');
+      E.texto = '¿Dónde está el regalo?';
+      const r = await esperar({
+        acciones: ['gorro', 'tecla'], equipos: [q.id], ms: 15000, tel: 'gorros', datosTel: { fase: 'elegir', nivel: nivel + 1, niveles },
+        bot: () => ({ accion: 'gorro', valor: Math.random() < 0.84 ? lugar[premiado] : rnd(4), ms: 1500 + rnd(2000) }),
+        alEntrada: (ev, fin) => { const v = ev.accion === 'tecla' ? +ev.valor - 1 : +ev.valor; if (v >= 0 && v < 4) fin({ v }); }
+      });
+      gsap.set(regalo, { x: lugar[premiado] * PASO_G, opacity: 1 });
+      const ok = r.v === lugar[premiado];
+      if (!r.timeout && !ok) await mostrar(lugar.indexOf(r.v), 350);
+      SND(ok ? 'bien' : 'mal'); await mostrar(premiado, ok ? 700 : 1300);
+      if (!ok) { await finReto(false, r.timeout ? 'SE ACABÓ EL TIEMPO' : 'AHÍ NO ESTABA EL REGALO'); return false; }
+      $$('#capa .puntos i').forEach((el, i) => el.classList.toggle('ok', i <= nivel));
+    }
+    await finReto(true); return true;
+  }
   async function finReto(ok, motivo) {
     const div = document.createElement('div'); div.style.marginTop = '40px';
     div.innerHTML = ok ? apilado(['¡Lo', 'lograron!'], 'grande') : `<p class="etiqueta" style="color:var(--rosa);font-size:40px">${motivo}</p>`;
@@ -1022,7 +1078,7 @@
       E.texto = gq ? `Relámpago: +1 para ${gq.nombre}` : 'Relámpago: nadie acertó'; sync();
       $('#capa .votos').innerHTML = Object.entries(resp).map(([id, r]) => { const o = equipo(+id); const ok = r.v === p.correcta; return `<div class="voto"><span style="color:${o.color}">${o.forma} ${esc(o.nombre.toUpperCase())}</span><span class="${ok ? 'si' : 'no'}">${(r.t / 1000).toFixed(1)} S ${ok ? '✓' : '✕'}${+id === ganador ? ' · +1' : ''}</span></div>`; }).join('');
       await pausa(2600);
-      if (ganador) { ganados[ganador]++; await ganar(equipo(ganador), 1, { rapido: false }); }
+      if (ganador) ganados[ganador]++; // Santa los entrega al final, con el tablero a la vista
       await cerrarCapa();
     }
     // resumen de lo que dejó la ronda relámpago
@@ -1030,6 +1086,12 @@
     abrirCapa(`<div class="contenido compacta"><p class="etiqueta">Ronda relámpago · resultado</p>${apilado(['Así quedó', 'el relámpago'])}<div class="ranking">${filas.map((o) => `<div class="fila" style="--c:${o.color}"><span class="pos">${ganados[o.id] ? '★' : ''}</span><span class="forma">${o.forma}</span><span>${esc(o.nombre)}</span><span class="reg">${ganados[o.id] ? '+' + ganados[o.id] : '0'}</span></div>`).join('')}</div></div>`);
     gsap.from('#capa .ranking .fila', { x: -50, opacity: 0, stagger: 0.15, duration: 0.5 });
     await pausa(4200); await cerrarCapa();
+    for (const o of filas.filter((x) => ganados[x.id])) {
+      hud(`<p class="etiqueta">Premio del relámpago</p>${apilado([`<span style="color:${o.color}">${esc(o.nombre)}</span>`])}`);
+      if (S3) await S3.transicion(o.id); else await camaraTurno(o);
+      await ganar(o, ganados[o.id]);
+    }
+    hud('');
   }
 
   /* ----- Premios de Nochebuena (al final, antes de los resultados) ----- */
@@ -1177,5 +1239,5 @@
     const g = reinicio && leerGuardado();
     if (g && g.E && g.E.fase === 'lobby') { E = clonar(g.E); SNAP = null; iniciarRed(); empezarPartida(); }
   });
-  window.__juego = { get E() { return E; }, abrirPausa, cerrarPausa, premiosFinales, llegarMeta, explicarUltimaRonda, get S3() { return S3; }, entrada, dado: (n) => { dadoForzado = n; }, resolver, rondaRelampago, finPartida, mostrarVista, abrirCapa, cerrarCapa };
+  window.__juego = { get E() { return E; }, ganar, regaloSanta, abrirPausa, cerrarPausa, premiosFinales, llegarMeta, explicarUltimaRonda, get S3() { return S3; }, entrada, dado: (n) => { dadoForzado = n; }, resolver, rondaRelampago, finPartida, mostrarVista, abrirCapa, cerrarCapa };
 })();

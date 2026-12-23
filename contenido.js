@@ -6,6 +6,15 @@
      «Empezar»); "equipo: true" si la hace todo el equipo.
    ===================================================================== */
 window.CONTENIDO = {
+  // El camino: 32 casillas + la salida. Lo leen el juego (tv.js) y la escena 3D.
+  tablero: ['salida', 'pregunta', 'santa', 'trineo', 'penitencia', 'gorros', 'aguinaldo', 'grinch', 'pregunta',
+    'reto', 'santa', 'duelo', 'penitencia', 'tobogan', 'pregunta', 'gorros', 'aguinaldo',
+    'grinch', 'santa', 'reto', 'trineo', 'penitencia', 'pregunta', 'duelo', 'grinch',
+    'gorros', 'santa', 'tobogan', 'pregunta', 'penitencia', 'aguinaldo', 'reto', 'meta'],
+  // trineo exprés (sube) y tobogán (baja): casilla → destino
+  saltos: { 3: 9, 20: 25, 13: 7, 27: 21 },
+  rondas: 10,
+
   preguntas: [
     // --- La familia (reemplaza estos ejemplos por preguntas de ustedes) ---
     // { categoria: 'La familia', texto: '¿En qué año se casaron Kevin y ___?', opciones: ['2018', '2019', '2020', '2021'], correcta: 1 },

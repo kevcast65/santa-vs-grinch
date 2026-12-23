@@ -72,7 +72,7 @@
     if (vista.clave !== pendiente.msg.clave) { pendiente = null; return; }
     if (red.intento !== pendiente.intento) { pendiente.intento = red.intento; enviar(pendiente.msg); }
   }
-  function vibrar() { const p = vista && vista.p; if (['dado', 'listos', 'responder', 'votar', 'penitencia', 'pulsador', 'rival', 'decidir'].includes(p) && navigator.vibrate) navigator.vibrate([60, 40, 60]); }
+  function vibrar() { const p = vista && vista.p; if (['dado', 'listos', 'responder', 'votar', 'penitencia', 'pulsador', 'rival', 'decidir', 'gorros'].includes(p) && navigator.vibrate) navigator.vibrate([60, 40, 60]); }
 
   /* ---------- Piezas ---------- */
   const apilado = (l) => `<h1 class="apilado">${l.map((x) => `<span class="linea">${x}</span>`).join('')}</h1>`;
@@ -125,7 +125,7 @@
   function pantallaEspera() {
     const otros = vista.otros || [];
     const turno = otros.find((o) => o.id === vista.turnoId);
-    const meta = vista.meta || 24;
+    const meta = vista.meta || 32;
     const estado = esc(vista.texto || (turno ? 'Turno de ' + turno.nombre : 'Mira el TV'));
     const ruta = otros.length ? `<div class="ruta"><div class="via"></div><span class="arbol">🎄</span>${otros.slice().sort((a, b) => (a.id === trineo) - (b.id === trineo)).map((o) => `<span class="ficha ${o.id === trineo ? 'yo' : ''} ${o.id === vista.turnoId ? 'turno' : ''}" style="--fc:${o.color};left:${(Math.min(o.pos, meta) / meta) * 94}%"></span>`).join('')}</div>` : '';
     const tabla = otros.length ? `<div class="tabla">${otros.map((o) => `<div class="f ${o.id === trineo ? 'yo' : ''} ${o.id === vista.turnoId ? 'turno' : ''}" style="--fc:${o.color}"><i></i><span class="n">${esc(o.nombre)}<small>${o.pos >= meta ? 'META' : 'CAS. ' + String(o.pos).padStart(2, '0')}${o.bot ? ' · MÁQUINA' : ''}</small></span><b>${o.regalos}</b></div>`).join('')}</div>` : '';
@@ -170,6 +170,11 @@
         if (d.fase !== 'repetir') return `<div class="estado-c">${apilado(['¡Miren', 'el TV!'])}<p class="texto ceniza" style="margin-top:20px">Memoricen el orden de las luces.</p></div>`;
         return `<p class="etiqueta">Sigue las luces · ${d.hechos || 0} de ${d.total}</p>${tiempo()}
           <div class="bombillos">${['#ff2e4d', '#14d07a', '#ffc94a', '#ffffff'].map((c, i) => `<button class="bom" data-luz="${i}" style="--c:${c}"></button>`).join('')}</div>`;
+      case 'gorros':
+        if (d.fase !== 'elegir') return `<div class="estado-c">${apilado(['¡Miren', 'el TV!'])}<p class="texto ceniza" style="margin-top:20px">No le quiten el ojo al gorro del regalo.</p></div>`;
+        return `<p class="etiqueta">Gorros locos · ${d.nivel} de ${d.niveles}</p>${tiempo()}${apilado(['¿Dónde está', 'el regalo?'])}
+          <div class="gorros-c">${[1, 2, 3, 4].map((n) => `<button data-gorro="${n - 1}" ${enviado ? 'disabled' : ''} aria-label="Gorro ${n}"><svg viewBox="0 0 200 190"><path d="M28 150C34 70 86 14 150 30c22 6 34 26 32 48l-22-8c10 24 14 52 14 80z" fill="#e5263c"/><circle cx="176" cy="88" r="19" fill="#fff"/><rect x="12" y="142" width="176" height="42" rx="21" fill="#fff"/></svg><b>${n}</b></button>`).join('')}</div>
+          <p class="texto ceniza" style="font-size:14px;margin-top:14px">En el mismo orden del TV, de izquierda a derecha.</p>`;
       case 'pulsador': return d.estado === 'ya'
         ? `<button class="grande-btn" id="pulsar" style="background:var(--dorado);margin-top:60px"><div><div class="d">★</div>¡Ya!</div></button>`
         : `<p class="etiqueta">Duelo</p>${apilado(['Espera', 'la estrella'])}<button class="grande-btn" id="pulsar" style="background:var(--carbon);color:#fff"><div>No toques<br>todavía</div></button>`;
@@ -281,6 +286,7 @@
     on('#cumplida', 'click', () => { accion('cumplida'); render(true); });
     on('[data-v]', 'click', (e) => { accion('voto', e.currentTarget.dataset.v === '1'); });
     on('[data-luz]', 'pointerdown', (e) => { accion('luz', +e.currentTarget.dataset.luz); if (navigator.vibrate) navigator.vibrate(25); });
+    on('[data-gorro]', 'click', (e) => { accion('gorro', +e.currentTarget.dataset.gorro); render(true); });
     on('#pulsar', 'pointerdown', () => { accion('pulsar'); });
     on('[data-rival]', 'click', (e) => { accion('rival', +e.currentTarget.dataset.rival); });
     on('[data-dec]', 'click', (e) => { accion('decidir', +e.currentTarget.dataset.dec); });
