@@ -2,7 +2,8 @@
    CONTENIDO DEL JUEGO — edítalo libremente.
    - preguntas: 4 opciones; "correcta" es el número de la opción (0 = A, 1 = B, 2 = C, 3 = D).
    - Agrega aquí las preguntas de "La familia" (categoria: 'La familia').
-   - penitencias: "segundos" es el tiempo que tienen para cumplirla.
+   - penitencias: "segundos" es el tiempo para cumplirla (corre desde que tocan
+     «Empezar»); "equipo: true" si la hace todo el equipo.
    ===================================================================== */
 window.CONTENIDO = {
   preguntas: [
@@ -54,21 +55,26 @@ window.CONTENIDO = {
   ],
 
   penitencias: [
-    { texto: 'Canta un villancico con la voz de alguien de otro equipo.', segundos: 60 },
-    { texto: 'Imita a un reno durante 20 segundos sin reírte.', segundos: 30 },
-    { texto: 'Baila "Mi burrito sabanero" con todo tu equipo.', segundos: 45 },
+    { texto: 'Canta un villancico imitando a un cantante famoso.', segundos: 60 },
+    { texto: 'Imita a un reno hasta que alguien de otro equipo se ría.', segundos: 30 },
+    { texto: 'Bailen "Mi burrito sabanero" entre todo el equipo.', segundos: 45, equipo: true },
     { texto: 'Haz la mímica de una película navideña hasta que tu equipo la adivine.', segundos: 60 },
     { texto: 'Dile un piropo navideño a alguien de otro equipo.', segundos: 30 },
-    { texto: 'Cuenta un chiste. Si nadie se ríe, cuenta otro.', segundos: 60 },
+    { texto: 'Cuenta un chiste: alguien de otro equipo se tiene que reír.', segundos: 60 },
     { texto: 'Camina como pingüino alrededor de la mesa.', segundos: 30 },
     { texto: 'Haz tres "¡jo, jo, jo!" distintos, como tres Santas diferentes.', segundos: 30 },
-    { texto: 'Di 5 cosas navideñas en 10 segundos.', segundos: 20 },
-    { texto: 'Quédate como estatua mientras otro equipo intenta hacerte reír durante 20 segundos.', segundos: 30 },
+    { texto: 'Di 5 cosas navideñas en 10 segundos, sin decir árbol, Santa ni regalo.', segundos: 10 },
+    { texto: 'Quédate como estatua 20 segundos sin reírte, mientras otro equipo intenta hacerte reír.', segundos: 30 },
     { texto: 'Canta el coro de una canción de diciembre que todos conozcan.', segundos: 45 },
-    { texto: 'Recita el abecedario al revés hasta la M.', segundos: 30 },
+    { texto: 'Di el abecedario al revés, de la H a la A, sin equivocarte.', segundos: 30 },
     { texto: 'Imita a alguien de la familia hasta que adivinen quién es.', segundos: 60 },
-    { texto: 'Haz un brindis de Navidad de 20 segundos que rime.', segundos: 45 },
-    { texto: 'Haz de presentador de noticias anunciando que el Grinch se robó la Navidad.', segundos: 45 }
+    { texto: 'Haz un brindis de Navidad que rime.', segundos: 45 },
+    { texto: 'Haz de presentador de noticias anunciando que el Grinch se robó la Navidad.', segundos: 45 },
+    { texto: 'Reza un gozo de la novena como si fuera reguetón.', segundos: 45 },
+    { texto: 'Actúa cómo abres un regalo que no te gustó, pero la tía te está mirando.', segundos: 30 },
+    { texto: 'Narra como un partido de fútbol a alguien comiendo natilla.', segundos: 45 },
+    { texto: 'Armen un pesebre humano entre todo el equipo y quédense quietos 10 segundos.', segundos: 45, equipo: true },
+    { texto: 'Tararea un villancico, sin decir la letra, hasta que tu equipo lo adivine.', segundos: 45 }
   ],
 
   // Cartas de aguinaldo. efecto: mover (casillas, + o −), regalos (+ o −), decidir.

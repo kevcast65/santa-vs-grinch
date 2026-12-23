@@ -784,15 +784,32 @@
   /* ----- Penitencia + votación ----- */
   async function flujoPenitencia(q) {
     const pen = sacar('penitencias');
-    const persona = q.integrantes.length ? q.integrantes[rnd(q.integrantes.length)] : q.nombre;
-    abrirCapa(`${cabCapa('PENITENCIA', q)}<div class="contenido"><p class="cuerpo ceniza">Le toca a</p>${apilado([esc(persona)], 'gigante')}<p class="cuerpo" style="font-size:52px;max-width:1300px;margin-top:50px">${esc(pen.texto)}</p></div><div class="pie"><span class="etiqueta">CUANDO TERMINEN, LOS OTROS EQUIPOS DECIDEN SI CUMPLIÓ</span><span class="etiqueta">ENTER = YA CUMPLIÓ</span></div>`);
+    let persona = pen.equipo ? 'Todo el equipo' : q.integrantes.length ? q.integrantes[rnd(q.integrantes.length)] : q.nombre;
+    let cambiable = !pen.equipo && q.integrantes.length > 1;
+    const pie = (a, b) => { $('#capa .pie').innerHTML = `<span class="etiqueta">${a}</span><span class="etiqueta">${b}</span>`; };
+    abrirCapa(`${cabCapa('PENITENCIA', q, false)}<div class="contenido"><p class="cuerpo ceniza">Le toca a</p><div class="quien">${apilado([esc(persona)], 'gigante')}</div><p class="cuerpo" style="font-size:52px;max-width:1300px;margin-top:50px">${esc(pen.texto)}</p></div><div class="pie"></div>`);
     gsap.from('#capa .linea', { y: 40, opacity: 0, duration: 0.7, ease: 'power3.out' });
+    // Primero leen: el reloj arranca cuando el equipo toca «Empezar».
+    for (;;) {
+      pie(`${pen.segundos} SEGUNDOS · EL RELOJ ARRANCA CON «EMPEZAR»`, 'ENTER = EMPEZAR');
+      const r = await esperar({ acciones: ['empezar', 'otro', 'continuar'], equipos: [q.id], ms: 60000, tel: 'penitencia', datosTel: { texto: pen.texto, persona, segundos: pen.segundos, cambiable }, bot: () => ({ accion: 'empezar', ms: 3000 }) });
+      if (r.accion !== 'otro') break;
+      if (!cambiable) continue;
+      cambiable = false;
+      const otros = q.integrantes.slice(); otros.splice(otros.indexOf(persona), 1);
+      persona = otros[rnd(otros.length)];
+      $('#capa .quien').innerHTML = apilado([esc(persona)], 'gigante');
+      gsap.from('#capa .quien .linea', { y: 40, opacity: 0, duration: 0.5, ease: 'power3.out' });
+    }
+    $('#capa .cab').insertAdjacentHTML('beforeend', '<div class="reloj">–</div>');
+    pie('CUANDO TERMINEN, LOS OTROS EQUIPOS DECIDEN SI CUMPLIÓ', 'ENTER = YA CUMPLIÓ');
     await esperar({ acciones: ['cumplida', 'continuar'], equipos: [q.id], ms: pen.segundos * 1000, tel: 'cumplida', datosTel: { texto: pen.texto, persona }, bot: () => ({ accion: 'cumplida', ms: Math.min(pen.segundos * 1000 - 500, 4000 + rnd(3000)) }) });
     // Votación
     const votantes = registrados().filter((o) => o.id !== q.id).map((o) => o.id);
     const votos = {};
+    const contar = () => { const v = Object.values(votos); return { si: v.filter((x) => x === true).length, no: v.filter((x) => x === false).length }; };
     const pintar = () => { $('#capa .votos').innerHTML = votantes.map((id) => { const o = equipo(id); const v = votos[id]; return `<div class="voto"><span style="color:${o.color}">${o.forma} ${esc(o.nombre.toUpperCase())}</span>${v === true ? '<span class="si">SÍ, CUMPLIÓ ✓</span>' : v === false ? '<span class="no">NO ✕</span>' : '<span class="esp">ESPERANDO…</span>'}</div>`; }).join(''); };
-    abrirCapa(`${cabCapa('VOTACIÓN', q)}<div class="contenido">${apilado(['¿Cumplieron?'])}<div class="votos"></div></div><div class="pie"><span class="etiqueta">SE NECESITAN ${votantes.length} DE ${votantes.length} · <span class="dorado">+2 REGALOS</span></span><span class="etiqueta">UN "NO" = PIERDEN EL TURNO · TECLAS S / N</span></div>`);
+    abrirCapa(`${cabCapa('VOTACIÓN', q)}<div class="contenido">${apilado(['¿Cumplieron?'])}<div class="votos"></div></div><div class="pie"><span class="etiqueta">DECIDE LA MAYORÍA · <span class="dorado">+2 REGALOS</span></span><span class="etiqueta">EMPATE = CUMPLIÓ · TECLAS S / N</span></div>`);
     pintar();
     const r = await esperar({
       acciones: ['voto', 'tecla'], equipos: votantes, ms: 30000, tel: 'votar', bot: () => ({ accion: 'voto', valor: Math.random() < 0.9, ms: 1500 + rnd(2500) }),
@@ -804,14 +821,17 @@
           else return;
         } else votos[ev.eq] = !!ev.valor;
         pintar(); sync();
-        if (Object.values(votos).includes(false)) fin({ ok: false });
-        else if (votantes.every((id) => votos[id] === true)) fin({ ok: true });
+        // termina apenas los votos que faltan ya no pueden cambiar el resultado
+        const { si, no } = contar();
+        if (si * 2 >= votantes.length) fin({ ok: true });
+        else if (no * 2 > votantes.length) fin({ ok: false });
       }
     });
-    const ok = !!r.ok;
+    // sin votos suficientes a tiempo: cuentan solo los que llegaron
+    const ok = r.timeout ? contar().si >= contar().no : !!r.ok;
     votantes.forEach((id) => { if (votos[id] === undefined) votos[id] = null; }); pintar();
     const div = document.createElement('div'); div.style.marginTop = '50px';
-    div.innerHTML = ok ? apilado(['¡Cumplida!'], 'grande') : `<p class="etiqueta" style="color:var(--rosa);font-size:40px">${r.timeout ? 'FALTARON VOTOS · PIERDEN EL TURNO' : 'NO LA VALIDARON · PIERDEN EL TURNO'}</p>`;
+    div.innerHTML = ok ? apilado(['¡Cumplida!'], 'grande') : `<p class="etiqueta" style="color:var(--rosa);font-size:40px">LA MAYORÍA DIJO QUE NO · PIERDEN EL TURNO</p>`;
     $('#capa .contenido').appendChild(div); gsap.from(div, { y: 30, opacity: 0, duration: 0.5 });
     await pausa(2400); await cerrarCapa();
     return ok;
@@ -1088,10 +1108,10 @@
     if (mostrar === undefined) mostrar = a.hidden;
     a.hidden = !mostrar;
     if (mostrar) a.innerHTML = `${apilado(['Modo', 'anfitrión'])}<table>
-      <tr><td>ENTER</td><td>Continuar / empezar / "ya cumplió la penitencia"</td></tr>
+      <tr><td>ENTER</td><td>Continuar / empezar / "ya cumplió la penitencia" (primero arranca su reloj)</td></tr>
       <tr><td>D</td><td>Tirar el dado por el equipo en turno</td></tr>
       <tr><td>1 – 4</td><td>Responder A–D · elegir luz · elegir rival u opción</td></tr>
-      <tr><td>S / N</td><td>Votación: todos dicen sí / un equipo dice no</td></tr>
+      <tr><td>S / N</td><td>Votación: los que faltan dicen sí / un equipo dice no</td></tr>
       <tr><td>R</td><td>En la sala: registrar un equipo de prueba</td></tr>
       <tr><td>G</td><td>Ver el planeta completo</td></tr>
       <tr><td>X</td><td>Salir al título (la partida queda guardada al inicio del turno)</td></tr>

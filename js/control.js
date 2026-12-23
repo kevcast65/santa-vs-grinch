@@ -72,7 +72,7 @@
     if (vista.clave !== pendiente.msg.clave) { pendiente = null; return; }
     if (red.intento !== pendiente.intento) { pendiente.intento = red.intento; enviar(pendiente.msg); }
   }
-  function vibrar() { const p = vista && vista.p; if (['dado', 'listos', 'responder', 'votar', 'cumplida', 'pulsador', 'rival', 'decidir'].includes(p) && navigator.vibrate) navigator.vibrate([60, 40, 60]); }
+  function vibrar() { const p = vista && vista.p; if (['dado', 'listos', 'responder', 'votar', 'penitencia', 'pulsador', 'rival', 'decidir'].includes(p) && navigator.vibrate) navigator.vibrate([60, 40, 60]); }
 
   /* ---------- Piezas ---------- */
   const apilado = (l) => `<h1 class="apilado">${l.map((x) => `<span class="linea">${x}</span>`).join('')}</h1>`;
@@ -158,11 +158,14 @@
       case 'responder': return `<p class="etiqueta">Responder</p>${tiempo()}<p class="texto">${esc(d.texto)}</p>
         <div class="pila">${(d.opciones || []).map((o, i) => `<button class="boton opc" data-r="${i}" ${enviado ? 'disabled' : ''}><span class="l">${'ABCD'[i]}</span>${esc(o)}</button>`).join('')}</div>
         ${enviado ? '<p class="etiqueta" style="margin-top:16px">Respuesta enviada al TV</p>' : ''}`;
+      case 'penitencia': return `<p class="etiqueta">Penitencia · ${d.segundos} segundos</p>${apilado(['Le toca a', esc(d.persona)])}<p class="texto" style="margin-top:20px">${esc(d.texto)}</p>
+        <div class="pila"><button class="boton primario" id="empezar" ${enviado ? 'disabled' : ''}>Empezar</button>${d.cambiable ? `<button class="boton" id="otro" ${enviado ? 'disabled' : ''}>Que lo haga otro</button>` : ''}</div>
+        <p class="texto ceniza" style="font-size:14px;margin-top:14px">El reloj arranca cuando toquen «Empezar».</p>`;
       case 'cumplida': return `<p class="etiqueta">Penitencia</p>${tiempo()}${apilado(['Le toca a', esc(d.persona)])}<p class="texto" style="margin-top:20px">${esc(d.texto)}</p>
         <div class="pila"><button class="boton primario" id="cumplida" ${enviado ? 'disabled' : ''}>Ya la cumplimos</button></div>`;
       case 'votar': return `<p class="etiqueta">Votación</p>${tiempo()}<p class="texto" style="font-size:24px">¿${esc(d.nombre)} cumplió la penitencia?</p>
         <div class="pila"><button class="boton" data-v="1" style="min-height:130px;color:var(--dorado)">Sí, cumplió ✓</button><button class="boton" data-v="0" style="min-height:130px;color:var(--rosa)">No ✕</button></div>
-        <p class="texto ceniza" style="font-size:14px;margin-top:14px">Si no votan a tiempo, cuenta como No.</p>`;
+        <p class="texto ceniza" style="font-size:14px;margin-top:14px">Decide la mayoría. Si no votan a tiempo, su voto no cuenta.</p>`;
       case 'luces':
         if (d.fase !== 'repetir') return `<div class="estado-c">${apilado(['¡Miren', 'el TV!'])}<p class="texto ceniza" style="margin-top:20px">Memoricen el orden de las luces.</p></div>`;
         return `<p class="etiqueta">Sigue las luces · ${d.hechos || 0} de ${d.total}</p>${tiempo()}
@@ -273,6 +276,8 @@
     on('#dado', 'click', (e) => { e.currentTarget.disabled = true; lanzarDado(); accion('dado'); });
     on('[data-r]', 'click', (e) => { accion('respuesta', +e.currentTarget.dataset.r); render(true); });
     on('#listos', 'click', () => { accion('listos'); render(true); });
+    on('#empezar', 'click', () => { accion('empezar'); render(true); });
+    on('#otro', 'click', () => { accion('otro'); render(true); });
     on('#cumplida', 'click', () => { accion('cumplida'); render(true); });
     on('[data-v]', 'click', (e) => { accion('voto', e.currentTarget.dataset.v === '1'); });
     on('[data-luz]', 'pointerdown', (e) => { accion('luz', +e.currentTarget.dataset.luz); if (navigator.vibrate) navigator.vibrate(25); });
