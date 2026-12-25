@@ -88,6 +88,46 @@
   const personaje = (id) => C.personajes.find((p) => p.id === id);
   const iniciales = (n) => (n || '?').slice(0, 3).toUpperCase(); // igual que en el celular
 
+  /* ----- Banco de preguntas -----
+     Al empezar la partida cada casilla de Pregunta y de Trineo exprés recibe 4
+     preguntas propias (ninguna repetida entre casillas). Al caer se escoge una
+     al azar y se descarta. La ronda relámpago usa las rápidas que sobran. */
+  const POR_CASILLA = 4;
+  const LISTA_DE = { pregunta: 'preguntas', trineo: 'relampago' };
+  const CLAVE_VISTAS = 'sg24-vistas'; // las que ya salieron en este TV, también en otras partidas
+  const leerVistas = () => { try { return JSON.parse(localStorage.getItem(CLAVE_VISTAS)) || []; } catch (e) { return []; } };
+  const marcarVista = (p) => { try { localStorage.setItem(CLAVE_VISTAS, JSON.stringify([...new Set([...leerVistas(), p.texto])])); } catch (e) {} };
+  // índices que no han salido ni están guardados en una casilla: primero las
+  // nuevas, luego las viejas y al final las que ya salieron otro día
+  function disponibles(lista) {
+    const ocupadas = new Set(E.usados[lista]);
+    Object.entries(E.banco || {}).forEach(([pos, l]) => { if (LISTA_DE[TABLERO[pos]] === lista) l.forEach((i) => ocupadas.add(i)); });
+    const vistas = new Set(leerVistas()); const nivel = (i) => (vistas.has(C[lista][i].texto) ? 2 : C[lista][i].vieja ? 1 : 0);
+    return barajar(C[lista].map((_, i) => i).filter((i) => !ocupadas.has(i))).sort((a, b) => nivel(a) - nivel(b));
+  }
+  function repartirPreguntas() {
+    E.banco = {};
+    TABLERO.forEach((t, pos) => { if (LISTA_DE[t]) E.banco[pos] = disponibles(LISTA_DE[t]).slice(0, POR_CASILLA); });
+  }
+  function usarPregunta(lista, i) {
+    E.usados[lista].push(i); const p = C[lista][i]; marcarVista(p);
+    // opciones en otro orden, sin perder cuál es la correcta
+    const orden = barajar(p.opciones.map((_, k) => k));
+    return { ...p, opciones: orden.map((k) => p.opciones[k]), correcta: orden.indexOf(p.correcta) };
+  }
+  function sacarDeCasilla(pos) {
+    const lista = LISTA_DE[TABLERO[pos]];
+    if (!E.banco) repartirPreguntas(); // partida guardada antes de este cambio
+    if (!(E.banco[pos] || []).length) E.banco[pos] = disponibles(lista).slice(0, POR_CASILLA);
+    if (!E.banco[pos].length) { E.usados[lista] = []; E.banco[pos] = disponibles(lista).slice(0, POR_CASILLA); }
+    const l = E.banco[pos]; return usarPregunta(lista, l.splice(rnd(l.length), 1)[0]);
+  }
+  function sacarRelampago() {
+    if (!E.banco) repartirPreguntas();
+    let libres = disponibles('relampago');
+    if (!libres.length) { E.usados.relampago = []; libres = disponibles('relampago'); }
+    return usarPregunta('relampago', libres[0]);
+  }
   function sacar(tipo) {
     const lista = C[tipo];
     let libres = lista.map((_, i) => i).filter((i) => !E.usados[tipo].includes(i));
@@ -395,6 +435,7 @@
     const ids = barajar(registrados().map((q) => q.id));
     E.orden = ids; E.turno = 0; E.ronda = 1; E.fase = 'juego';
     E.equipos.forEach((q) => { q.pos = 0; q.regalos = 3; q.llegada = 0; });
+    E.usados.preguntas = []; E.usados.relampago = []; repartirPreguntas();
     sync();
     // Sorteo de orden
     mostrarVista('v-juego'); construirTablero(); renderMarcador();
@@ -683,7 +724,7 @@
     switch (tipo) {
       case 'meta': await llegarMeta(q); break;
       case 'pregunta': {
-        const p = sacar('preguntas'); q.st.pregJ++;
+        const p = sacarDeCasilla(q.pos); q.st.pregJ++;
         const ok = await flujoPregunta(q, p, 20, 'Pregunta', '+2 REGALOS SI ACIERTAN', `SI FALLAN, VUELVEN A LA CASILLA ${String(desde).padStart(2, '0')}`);
         if (ok) { q.st.preg++; q.st.aciertos = (q.st.aciertos || 0) + 1; await ganar(q, 2); } else await perderTurno(q, desde);
         break;
@@ -708,7 +749,7 @@
       case 'aguinaldo': if (permitirAguinaldo) await flujoAguinaldo(q, desde); break;
       case 'duelo': await flujoDuelo(q); break;
       case 'trineo': {
-        const p = sacar('relampago');
+        const p = sacarDeCasilla(q.pos);
         const ok = await flujoPregunta(q, p, 10, 'Trineo exprés', `SI ACIERTAN, SUBEN A LA CASILLA ${SALTOS[q.pos]}`, 'SI FALLAN, SE QUEDAN AQUÍ');
         if (ok) { q.st.aciertos = (q.st.aciertos || 0) + 1; await saltar(q, SALTOS[q.pos]); }
         break;
@@ -1058,7 +1099,7 @@
     gsap.to('#dado-zona', { opacity: 0, duration: 0.3 });
     await anunciarRelampago(todos);
     for (let k = 1; k <= 3; k++) {
-      const p = sacar('relampago');
+      const p = sacarRelampago();
       const letras = ['A', 'B', 'C', 'D'];
       const resp = {}; let ganador = null; const t0 = Date.now();
       abrirCapa(`<div class="cab"><p class="etiqueta">Ronda relámpago · pregunta ${k} de 3</p><div class="reloj">–</div></div><div class="contenido"><p class="pregunta-texto">${esc(p.texto)}</p><div class="opciones">${p.opciones.map((o, i) => `<div class="opcion" data-i="${i}"><span class="letra">${letras[i]}</span><span>${esc(o)}</span></div>`).join('')}</div><div class="votos rel"></div></div><div class="pie"><span class="etiqueta dorado">EL PRIMERO QUE ACIERTE GANA +1</span><span class="etiqueta">TODOS RESPONDEN EN EL CELULAR</span></div>`);
@@ -1239,5 +1280,5 @@
     const g = reinicio && leerGuardado();
     if (g && g.E && g.E.fase === 'lobby') { E = clonar(g.E); SNAP = null; iniciarRed(); empezarPartida(); }
   });
-  window.__juego = { get E() { return E; }, ganar, regaloSanta, abrirPausa, cerrarPausa, premiosFinales, llegarMeta, explicarUltimaRonda, get S3() { return S3; }, entrada, dado: (n) => { dadoForzado = n; }, resolver, rondaRelampago, finPartida, mostrarVista, abrirCapa, cerrarCapa };
+  window.__juego = { get E() { return E; }, sacarDeCasilla, sacarRelampago, repartirPreguntas, ganar, regaloSanta, abrirPausa, cerrarPausa, premiosFinales, llegarMeta, explicarUltimaRonda, get S3() { return S3; }, entrada, dado: (n) => { dadoForzado = n; }, resolver, rondaRelampago, finPartida, mostrarVista, abrirCapa, cerrarCapa };
 })();
